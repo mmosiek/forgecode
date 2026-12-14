@@ -15,7 +15,7 @@ pub async fn write_file(&self,relative:&str,content:&str)->Result<()>{let p=self
 pub async fn command_approved(&self,program:&str,args:&[String])->Result<()>{anyhow::ensure!(confirm(&format!("Run process: {} {}?",program,args.join(" ")))?,"command denied");self.run_command(program,args).await.map(|_|())}
 pub async fn run_command(&self,program:&str,args:&[String])->Result<String>{anyhow::ensure!(!program.trim().is_empty(),"empty executable");let out=tokio::time::timeout(std::time::Duration::from_secs(90),Command::new(program).args(args).current_dir(&self.root).stdin(Stdio::null()).kill_on_drop(true).output()).await.context("command timed out")??;let stdout=String::from_utf8_lossy(&out.stdout).into_owned();let stderr=String::from_utf8_lossy(&out.stderr).into_owned();anyhow::ensure!(out.status.success(),"command exited with {}: {}",out.status,stderr);Ok(format!("{stdout}{stderr}"))}
 }
-fn confirm(q:&str)->Result<bool>{use std::io::{self,Write};print!("{q} [y/N] ");io::stdout().flush()?;let mut s=String::new();io::stdin().read_line(&mut s)?;Ok(matches!(s.trim().to_ascii_lowercase().as_str(),"y"|"yes"))}
+pub fn confirm_cli(q:&str)->Result<bool>{use std::io::{self,Write};print!("{q} [y/N] ");io::stdout().flush()?;let mut s=String::new();io::stdin().read_line(&mut s)?;Ok(matches!(s.trim().to_ascii_lowercase().as_str(),"y"|"yes"))}
 
 #[cfg(test)]
 mod tests {
