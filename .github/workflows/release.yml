@@ -26,12 +26,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Validate release build
         run: |
-          cargo fmt --all
           cargo fmt --all -- --check
-          cargo clippy --all-targets --all-features -- -D warnings
-          cargo test --all-features
-          cargo build --no-default-features --release
-      - run: cargo build --release
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features
+          cargo build --locked --no-default-features --release
+      - run: cargo build --locked --release
       - name: Package Unix binary
         if: runner.os != 'Windows'
         run: |
