@@ -36,6 +36,12 @@ pub struct ForgeApp {
     pending_approval: Option<(String, tokio::sync::oneshot::Sender<bool>)>,
 }
 
+impl Drop for ForgeApp {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.api_key);
+    }
+}
+
 impl ForgeApp {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
