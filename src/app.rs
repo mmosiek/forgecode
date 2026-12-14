@@ -1,24 +1,19 @@
 use eframe::egui;
-pub struct ForgeApp{workspace:String,provider:String,model:String,input:String,transcript:Vec<(bool,String)>,status:String}
+use std::path::PathBuf;
+use tokio::sync::mpsc::{UnboundedReceiver,UnboundedSender};
+enum Event{Text(String),Finished(Result<(),String>)}
+pub struct ForgeApp{workspace:String,provider:String,model:String,input:String,terminal:String,transcript:Vec<(bool,String)>,files:Vec<String>,selected:Option<String>,preview:String,diff:String,status:String,tx:UnboundedSender<Event>,rx:UnboundedReceiver<Event>,busy:bool}
 impl ForgeApp{
-pub fn new(_cc:&eframe::CreationContext<'_>)->Self{Self{workspace:std::env::current_dir().unwrap_or_default().display().to_string(),provider:crate::config::provider_id(),model:crate::config::model(),input:String::new(),transcript:Vec::new(),status:"Ready".into()}}
+pub fn new(_cc:&eframe::CreationContext<'_>)->Self{let(tx,rx)=tokio::sync::mpsc::unbounded_channel();let workspace=std::env::current_dir().unwrap_or_default().display().to_string();let files=crate::tools::Workspace::new(std::path::Path::new(&workspace)).and_then(|w|w.list()).unwrap_or_default();Self{workspace,provider:crate::config::provider_id(),model:crate::config::model(),input:String::new(),terminal:String::new(),transcript:Vec::new(),files,selected:None,preview:String::new(),diff:String::new(),status:"Ready".into(),tx,rx,busy:false}}
+fn send_prompt(&mut self){let prompt=std::mem::take(&mut self.input);if prompt.trim().is_empty()||self.busy{return;}self.transcript.push((true,prompt.clone()));self.transcript.push((false,String::new()));self.busy=true;self.status="Agent working…".into();let path=PathBuf::from(self.workspace.clone());let tx=self.tx.clone();tokio::spawn(async move{let result=crate::agent::run_agent(&path,&prompt,|s|{let _=tx.send(Event::Text(s.to_owned()));}).await;let _=tx.send(Event::Finished(result.map(|_|()).map_err(|e|format!("{e:#}"))));});}
 }
 impl eframe::App for ForgeApp{
 fn update(&mut self,ctx:&egui::Context,_frame:&mut eframe::Frame){
-egui::SidePanel::left("sidebar").default_width(230.0).show(ctx,|ui|{
-ui.heading("FORGECODE");ui.label("Native AI coding assistant");ui.separator();
-ui.label("WORKSPACE");ui.text_edit_singleline(&mut self.workspace);
-ui.label("PROVIDER");ui.text_edit_singleline(&mut self.provider);
-ui.label("MODEL");ui.text_edit_singleline(&mut self.model);
-ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT),|ui|{ui.label("v0.1.0 · Apache-2.0");ui.label(&self.status);});
-});
-egui::TopBottomPanel::top("top").show(ctx,|ui|{ui.horizontal(|ui|{ui.heading("ForgeCode");ui.separator();ui.label("AI workspace");});});
-egui::CentralPanel::default().show(ctx,|ui|{
-ui.heading("Conversation");ui.separator();
-egui::ScrollArea::vertical().stick_to_bottom(true).show(ui,|ui|{for(user,text)in &self.transcript{ui.group(|ui|{ui.strong(if *user{"YOU"}else{"FORGE"});ui.label(text);});}});
-ui.separator();ui.label("Ask ForgeCode");
-ui.add(egui::TextEdit::multiline(&mut self.input).desired_rows(4).hint_text("Describe a task or ask about your code…"));
-if ui.button("Send").clicked()&&!self.input.trim().is_empty(){let prompt=std::mem::take(&mut self.input);self.transcript.push((true,prompt));self.transcript.push((false,"Use the CLI command forge chat for live model responses in this early desktop shell.".into()));self.status="CLI chat is available".into();}
-});
+while let Ok(event)=self.rx.try_recv(){match event{Event::Text(s)=>{if let Some((false,last))=self.transcript.last_mut(){last.push_str(&s);}},Event::Finished(r)=>{self.busy=false;self.status=match r{Ok(())=>"Ready".into(),Err(e)=>format!("Error: {e}")};}}}
+egui::TopBottomPanel::top("top").show(ctx,|ui|{ui.horizontal(|ui|{ui.heading("FORGECODE");ui.separator();ui.label("Workspace");ui.text_edit_singleline(&mut self.workspace);ui.separator();ui.label("Provider");ui.text_edit_singleline(&mut self.provider);ui.label("Model");ui.text_edit_singleline(&mut self.model);});});
+egui::SidePanel::left("files").default_width(240.0).show(ctx,|ui|{ui.heading("Explorer");if ui.button("↻ Refresh").clicked(){self.files=crate::tools::Workspace::new(std::path::Path::new(&self.workspace)).and_then(|w|w.list()).unwrap_or_default();}egui::ScrollArea::vertical().show(ui,|ui|{for file in &self.files{if ui.selectable_label(self.selected.as_ref()==Some(file),file).clicked(){self.selected=Some(file.clone());self.preview=crate::tools::Workspace::new(std::path::Path::new(&self.workspace)).and_then(|w|w.read(file)).unwrap_or_else(|e|e.to_string());}}});});
+egui::SidePanel::right("details").default_width(330.0).show(ctx,|ui|{ui.heading("File preview");egui::ScrollArea::vertical().show(ui,|ui|{ui.monospace(&self.preview);});ui.separator();ui.heading("Git diff");if ui.button("Refresh diff").clicked(){self.diff=crate::git::output("diff",std::path::Path::new(&self.workspace)).unwrap_or_else(|e|e.to_string());}egui::ScrollArea::vertical().max_height(240.0).show(ui,|ui|{ui.monospace(&self.diff);});ui.separator();ui.heading("Terminal");ui.label("Program");ui.text_edit_singleline(&mut self.terminal);if ui.button("Run approved command").clicked()&&!self.terminal.trim().is_empty(){let command=self.terminal.trim().to_owned();let tx=self.tx.clone();let root=PathBuf::from(self.workspace.clone());tokio::spawn(async move{let result=if let Ok(ws)=crate::tools::Workspace::new(&root){let mut parts=command.split_whitespace();let program=parts.next().unwrap_or("");let args=parts.map(str::to_owned).collect::<Vec<_>>();ws.command_approved(program,&args).await.map_err(|e|format!("{e:#}"))}else{Err("Invalid workspace".into())};let _=tx.send(Event::Text(format!("\n[terminal] {:?}\n",result)));});}});});
+egui::CentralPanel::default().show(ctx,|ui|{ui.heading("Conversation");egui::ScrollArea::vertical().stick_to_bottom(true).show(ui,|ui|{for(user,text)in &self.transcript{ui.group(|ui|{ui.strong(if *user{"YOU"}else{"FORGE"});ui.label(text);});}});ui.separator();ui.add_enabled_ui(!self.busy,|ui|{ui.add(egui::TextEdit::multiline(&mut self.input).desired_rows(4).hint_text("Describe a coding task…"));if ui.button("Send").clicked(){self.send_prompt();}});ui.label(&self.status);});
+ctx.request_repaint_after(std::time::Duration::from_millis(80));
 }
 }
