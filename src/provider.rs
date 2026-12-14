@@ -14,10 +14,10 @@ mod tests{
  #[test]
  fn accumulates_streamed_tool_call_fragments(){
   let mut content=String::new();let mut calls=BTreeMap::new();let mut emitted=String::new();
-  apply_chunk(json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_","type":"function","function":{"name":"read_","arguments":"{\\"path\\""}}]}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
-  apply_chunk(json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"file","arguments":":\\"src/lib.rs\\"}"}}]}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
+  apply_chunk(json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_","arguments":"{\"a\":"}}]}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
+  apply_chunk(json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"file","arguments":"1}"}}]}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
   assert_eq!(calls[&0]["function"]["name"],"read_file");
-  assert_eq!(calls[&0]["function"]["arguments"],"{\\"path\\":\\"src/lib.rs\\"}");
+  assert_eq!(calls[&0]["function"]["arguments"],"{\"a\":1}");
  }
  #[test]
  fn streams_content_deltas(){
