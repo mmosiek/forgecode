@@ -14,3 +14,24 @@ pub async fn write_approved(&self,relative:&str,content:&str)->Result<()>{let p=
 pub async fn command_approved(&self,program:&str,args:&[String])->Result<()>{anyhow::ensure!(!program.trim().is_empty(),"empty executable");anyhow::ensure!(confirm(&format!("Run process: {} {}?",program,args.join(" ")))?,"command denied");let out=tokio::time::timeout(std::time::Duration::from_secs(90),Command::new(program).args(args).current_dir(&self.root).stdin(Stdio::null()).kill_on_drop(true).output()).await.context("command timed out")??;print!("{}",String::from_utf8_lossy(&out.stdout));eprint!("{}",String::from_utf8_lossy(&out.stderr));anyhow::ensure!(out.status.success(),"command exited with {}",out.status);Ok(())}
 }
 fn confirm(q:&str)->Result<bool>{use std::io::{self,Write};print!("{q} [y/N] ");io::stdout().flush()?;let mut s=String::new();io::stdin().read_line(&mut s)?;Ok(matches!(s.trim().to_ascii_lowercase().as_str(),"y"|"yes"))}
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ #[test]
+ fn rejects_parent_traversal() {
+  let temp=std::env::temp_dir().join(format!("forge-test-{}",uuid::Uuid::new_v4()));
+  std::fs::create_dir_all(&temp).unwrap();
+  let workspace=Workspace::new(&temp).unwrap();
+  assert!(workspace.resolve("../outside").is_err());
+  std::fs::remove_dir_all(temp).unwrap();
+ }
+ #[test]
+ fn resolves_workspace_relative_paths() {
+  let temp=std::env::temp_dir().join(format!("forge-test-{}",uuid::Uuid::new_v4()));
+  std::fs::create_dir_all(&temp).unwrap();
+  let workspace=Workspace::new(&temp).unwrap();
+  assert!(workspace.resolve("src/main.rs").unwrap().starts_with(workspace.root()));
+  std::fs::remove_dir_all(temp).unwrap();
+ }
+}
