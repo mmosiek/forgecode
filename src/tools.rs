@@ -52,4 +52,32 @@ mod boundary_tests {
  }
 }
 fn is_sensitive_env(name:&str)->bool{let key=name.to_ascii_uppercase();["API_KEY","TOKEN","SECRET","PASSWORD","CREDENTIAL","AUTH"].iter().any(|needle|key.contains(needle))}
-fn redact_secrets(mut text:String)->String{for(name,value)in std::env::vars(){if is_sensitive_env(&name)&&!value.is_empty(){text=text.replace(&value,"[REDACTED]");}}text}
+fn redact_secrets(text:String)->String{redact_values(text,std::env::vars().filter(|(name,_)|is_sensitive_env(name)).map(|(_,value)|value))}
+fn redact_values(mut text:String,secrets:impl Iterator<Item=String>)->String{for value in secrets{if !value.is_empty(){text=text.replace(&value,"[REDACTED]");}}text}
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+    #[test]
+    fn filters_secret_environment_names() {
+        assert!(is_sensitive_env("OPENAI_API_KEY"));
+        assert!(is_sensitive_env("GITHUB_TOKEN"));
+        assert!(is_sensitive_env("CI_PASSWORD"));
+        assert!(!is_sensitive_env("PATH"));
+        assert!(!is_sensitive_env("RUST_LOG"));
+    }
+    #[test]
+    fn redacts_multiple_secret_values_from_output() {
+        let output=redact_values("token=abc password=xyz".into(),vec!["abc".into(),"xyz".into()].into_iter());
+        assert_eq!(output,"token=[REDACTED] password=[REDACTED]");
+    }
+    #[tokio::test]
+    async fn rejects_oversized_write_before_creating_file() {
+        let root=std::env::temp_dir().join(format!("forge-size-{}",uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let ws=Workspace::new(&root).unwrap();
+        let oversized="x".repeat(2_000_001);
+        assert!(ws.write_file("oversized.txt",&oversized).await.is_err());
+        assert!(!root.join("oversized.txt").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
