@@ -31,6 +31,8 @@ Set FORGE_PROVIDER and FORGE_MODEL to select an endpoint/model. Set FORGE_BASE_U
 
     cargo run -- auth openai
 
+The tag-triggered release workflow produces platform binary archives (tar.gz on Linux/macOS, zip on Windows). It does not yet produce signed installers such as MSI, DEB or PKG.
+
 For local Ollama, start its service and set FORGE_PROVIDER=ollama. Local endpoints do not require a key. For Anthropic set FORGE_PROVIDER=anthropic; for Gemini set FORGE_PROVIDER=gemini; for Azure set FORGE_PROVIDER=azure, AZURE_OPENAI_ENDPOINT (or FORGE_BASE_URL) to the full deployment URL, FORGE_MODEL to the deployment name, and optionally AZURE_OPENAI_API_VERSION.
 
 ## CLI
@@ -45,10 +47,10 @@ The agent asks before every write and process execution. Process invocation uses
 
 - AWS Bedrock is not implemented; provider adapters have not all been verified against live accounts.
 - Agent loop is bounded to 10 model turns and has no robust context compaction/cancellation yet.
-- GUI is functional early development, not a polished IDE: no Markdown renderer, syntax highlighting, full conversation browser, or persistent settings UI yet.
+- GUI is functional early development, not a polished IDE: no Markdown renderer, syntax highlighting, or persistent conversation browser. Provider/model selection is in-memory; API keys are stored in the OS keychain.
 - Terminal panel currently accepts a simple executable plus whitespace-separated arguments.
-- Git UI currently exposes diff; branch, commit and history workflows remain incomplete.
-- Integration tests against mock provider servers and platform packaging are still in progress.
+- Git UI exposes status, diff and history; branch switching, staging, commit creation and push workflows remain incomplete.
+- Provider adapters need mock-server regression suites and live-account verification. Release archives are automated; signed native installers are not yet produced.
 
 ## License
 
