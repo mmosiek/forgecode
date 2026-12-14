@@ -111,18 +111,18 @@ pub async fn list_models() -> Result<()> {
         return list_gemini_models().await;
     }
     let url = format!("{}/models", crate::config::base_url().trim_end_matches('/'));
+    let key = crate::config::get_key(&provider)?;
     let mut req = client()?.get(url);
-    if let Some(k) = crate::config::get_key(&provider)? {
-        req = req.bearer_auth(k);
+    if let Some(secret) = key.as_deref() {
+        req = req.bearer_auth(secret);
     }
     let r = send_retry(req).await.context("model discovery failed")?;
     let s = r.status();
     if !s.is_success() {
         let body = r.text().await.unwrap_or_default();
-        let secret = crate::config::get_key(&provider)?.unwrap_or_default();
         bail!(
             "model discovery returned {s}: {}",
-            redact_provider_body(body, &secret)
+            redact_provider_body(body, key.as_deref().unwrap_or(""))
         );
     }
     let v: Value = r.json().await?;
@@ -1027,6 +1027,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(args["path"], "README.md");
+    }
+
+    #[test]
+    fn model_discovery_error_redacts_api_key() {
+        let message = redact_provider_body(
+            "model endpoint echoed secret-model-key".to_owned(),
+            "secret-model-key",
+        );
+        assert!(message.contains("[REDACTED]"));
+        assert!(!message.contains("secret-model-key"));
     }
 
     #[test]
