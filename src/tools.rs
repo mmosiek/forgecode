@@ -51,4 +51,5 @@ mod boundary_tests {
   std::fs::remove_dir_all(base).unwrap();
  }
 }
-\nfn is_sensitive_env(name:&str)->bool{let key=name.to_ascii_uppercase();["API_KEY","TOKEN","SECRET","PASSWORD","CREDENTIAL","AUTH"].iter().any(|needle|key.contains(needle))}\nfn redact_secrets(mut text:String)->String{for(name,value)in std::env::vars(){if is_sensitive_env(&name)&&!value.is_empty(){text=text.replace(&value,"[REDACTED]");}}text}\n
+fn is_sensitive_env(name:&str)->bool{let key=name.to_ascii_uppercase();["API_KEY","TOKEN","SECRET","PASSWORD","CREDENTIAL","AUTH"].iter().any(|needle|key.contains(needle))}
+fn redact_secrets(mut text:String)->String{for(name,value)in std::env::vars(){if is_sensitive_env(&name)&&!value.is_empty(){text=text.replace(&value,"[REDACTED]");}}text}\n
