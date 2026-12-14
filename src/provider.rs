@@ -206,9 +206,6 @@ mod tests {
  }
 
 
-    use super::*;
-    use tokio::{io::{AsyncReadExt,AsyncWriteExt},net::TcpListener};
-
     async fn read_http_request(socket:&mut tokio::net::TcpStream)->Vec<u8>{
         let mut bytes=Vec::new();
         let mut chunk=[0u8;4096];
@@ -239,7 +236,7 @@ mod tests {
             let payload=request_text.split("\r\n\r\n").nth(1).unwrap_or("");
             let request_json:Value=serde_json::from_str(payload).unwrap();
             assert_eq!(request_json["model"],"integration-test-model");
-            assert_eq!(request_json["stream"],true);
+            assert!(request_json["stream"].as_bool().unwrap_or(false));
             let body=concat!(
                 "data: {\"choices\":[{\"delta\":{\"content\":\"hello \"}}]}\n\n",
                 "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call-1\",\"type\":\"function\",\"function\":{\"name\":\"read_\",\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n\n",
