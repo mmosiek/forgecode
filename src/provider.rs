@@ -622,7 +622,9 @@ async fn complete_gemini_with_config(
 }
 
 async fn complete_azure(
-    messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
+    messages: &[Value],
+    tools: &Value,
+    emit: &mut impl FnMut(&str),
 ) -> Result<Value> {
     let key = crate::config::get_key("azure")?
         .context("Run forge auth azure or set AZURE_OPENAI_API_KEY")?;
@@ -631,20 +633,25 @@ async fn complete_azure(
         bail!("Set AZURE_OPENAI_ENDPOINT or FORGE_BASE_URL to the Azure deployment URL");
     }
     let model = crate::config::model();
-    let api_version = std::env::var("AZURE_OPENAI_API_VERSION")
-        .unwrap_or_else(|_| "2024-10-21".into());
+    let api_version =
+        std::env::var("AZURE_OPENAI_API_VERSION").unwrap_or_else(|_| "2024-10-21".into());
     complete_azure_with_config(&endpoint, &model, &key, &api_version, messages, tools, emit).await
 }
 async fn complete_azure_with_config(
-    endpoint: &str, model: &str, key: &str, api_version: &str,
-    messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
+    endpoint: &str,
+    model: &str,
+    key: &str,
+    api_version: &str,
+    messages: &[Value],
+    tools: &Value,
+    emit: &mut impl FnMut(&str),
 ) -> Result<Value> {
-
     let url = format!(
         "{}/chat/completions?api-version={api_version}",
         endpoint.trim_end_matches('/')
     );
-    let body = json!({"model":model,"messages":messages,"tools":tools,"tool_choice":"auto","stream":true});
+    let body =
+        json!({"model":model,"messages":messages,"tools":tools,"tool_choice":"auto","stream":true});
     let req = client()?.post(url).header("api-key", key).json(&body);
     let response = send_retry(req)
         .await
@@ -845,7 +852,9 @@ mod tests {
             let request = read_http_request(&mut socket).await;
             let request_text = String::from_utf8_lossy(&request);
             let lower = request_text.to_ascii_lowercase();
-            assert!(lower.contains("post /azure-deployment/chat/completions?api-version=2024-10-21 "));
+            assert!(
+                lower.contains("post /azure-deployment/chat/completions?api-version=2024-10-21 ")
+            );
             assert!(lower.contains("api-key: azure-test-secret"));
             let payload = request_text.split("\r\n\r\n").nth(1).unwrap_or("");
             let request_json: Value = serde_json::from_str(payload).unwrap();
@@ -855,13 +864,15 @@ mod tests {
                 json!({"choices":[{"delta":{"content":"Azure response"}}]}),
                 json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"azure-call","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"README.md\"}"}}]}}]}),
             ];
-            let mut body = events.into_iter()
+            let mut body = events
+                .into_iter()
                 .map(|event| format!("data: {event}\n\n"))
                 .collect::<String>();
             body.push_str("data: [DONE]\n\n");
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(), body
+                body.len(),
+                body
             );
             socket.write_all(response.as_bytes()).await.unwrap();
         });
@@ -876,7 +887,9 @@ mod tests {
             &messages,
             &tools,
             &mut |text| emitted.push_str(text),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         server.await.unwrap();
         let message = &result["choices"][0]["message"];
         assert_eq!(message["content"], "Azure response");
