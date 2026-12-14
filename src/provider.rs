@@ -859,7 +859,7 @@ mod tests {
             let payload = request_text.split("\r\n\r\n").nth(1).unwrap_or("");
             let request_json: Value = serde_json::from_str(payload).unwrap();
             assert_eq!(request_json["model"], "azure-deployment");
-            assert_eq!(request_json["stream"], true);
+            assert!(request_json["stream"].as_bool().unwrap_or(false));
             let events = vec![
                 json!({"choices":[{"delta":{"content":"Azure response"}}]}),
                 json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"azure-call","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"README.md\"}"}}]}}]}),
@@ -913,7 +913,7 @@ mod tests {
             let payload = request_text.split("\r\n\r\n").nth(1).unwrap_or("");
             let request_json: Value = serde_json::from_str(payload).unwrap();
             assert_eq!(request_json["model"], "claude-integration-test");
-            assert_eq!(request_json["stream"], true);
+            assert!(request_json["stream"].as_bool().unwrap_or(false));
             assert_eq!(request_json["system"], "Use tools carefully.");
             assert_eq!(request_json["tools"][0]["name"], "read_file");
             let events = vec![
