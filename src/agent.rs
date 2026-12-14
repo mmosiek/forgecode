@@ -329,12 +329,8 @@ mod loop_tests {
         let root = temp_workspace();
         let responses = VecDeque::from([
             json!({"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call-write-2","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"denied.txt\",\"content\":\"blocked\"}"}}]}}]}),
-            json!({"choices":[{"message":{"role":"assistant","content":"Write was denied.","tool_calls":[]}}]}),
         ]);
-        let fake = FakeTransport {
-            responses,
-            calls: 0,
-        };
+        let fake = FakeTransport { responses };
         let approval: ApprovalFn = Arc::new(|_| Box::pin(async { false }));
         let mut history = Vec::new();
         let error = run_agent_with_transport(
@@ -349,12 +345,7 @@ mod loop_tests {
         .unwrap_err();
         assert!(error.to_string().contains("execution stopped"));
         assert!(!root.join("denied.txt").exists());
-        assert!(
-            history
-                .iter()
-                .any(|m| m["role"] == "tool"
-                    && m["content"].as_str().unwrap_or("").contains("denied"))
-        );
+        assert!(!history.iter().any(|message| message["role"] == "tool"));
         std::fs::remove_dir_all(root).unwrap();
     }
 }
