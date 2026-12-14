@@ -361,7 +361,9 @@ async fn list_anthropic_models() -> Result<()> {
     Ok(())
 }
 async fn complete_anthropic(
-    messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
+    messages: &[Value],
+    tools: &Value,
+    emit: &mut impl FnMut(&str),
 ) -> Result<Value> {
     let key = crate::config::get_key("anthropic")?
         .context("Run forge auth anthropic to configure credentials")?;
@@ -370,8 +372,12 @@ async fn complete_anthropic(
     complete_anthropic_with_config(&base_url, &model, &key, messages, tools, emit).await
 }
 async fn complete_anthropic_with_config(
-    base_url: &str, model: &str, key: &str,
-    messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
+    base_url: &str,
+    model: &str,
+    key: &str,
+    messages: &[Value],
+    tools: &Value,
+    emit: &mut impl FnMut(&str),
 ) -> Result<Value> {
     let mut system = String::new();
     let mut contents: Vec<Value> = Vec::new();
@@ -420,10 +426,7 @@ async fn complete_anthropic_with_config(
     if !system.is_empty() {
         body["system"] = json!(system);
     }
-    let url = format!(
-        "{}/messages",
-        base_url.trim_end_matches('/')
-    );
+    let url = format!("{}/messages", base_url.trim_end_matches('/'));
     let req = client()?
         .post(url)
         .header("x-api-key", key)
@@ -498,7 +501,9 @@ async fn list_gemini_models() -> Result<()> {
     Ok(())
 }
 async fn complete_gemini(
-    messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
+    messages: &[Value],
+    tools: &Value,
+    emit: &mut impl FnMut(&str),
 ) -> Result<Value> {
     let key = crate::config::get_key("gemini")?
         .context("Run forge auth gemini to configure credentials")?;
@@ -507,8 +512,12 @@ async fn complete_gemini(
     complete_gemini_with_config(&base_url, &model, &key, messages, tools, emit).await
 }
 async fn complete_gemini_with_config(
-    base_url: &str, model: &str, key: &str,
-    messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
+    base_url: &str,
+    model: &str,
+    key: &str,
+    messages: &[Value],
+    tools: &Value,
+    emit: &mut impl FnMut(&str),
 ) -> Result<Value> {
     let mut system = String::new();
     let mut contents: Vec<Value> = Vec::new();
