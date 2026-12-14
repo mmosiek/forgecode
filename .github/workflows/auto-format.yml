@@ -1,0 +1,34 @@
+name: Rust formatting
+on:
+  push:
+    branches: ["feat/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: forgecode-format-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  format:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feat/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Apply rustfmt
+        run: cargo fmt --all
+      - name: Commit formatter changes when needed
+        shell: bash
+        run: |
+          if ! git diff --quiet -- '*.rs'; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -u -- '*.rs'
+            git commit -m "style: format Rust sources"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
