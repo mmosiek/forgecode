@@ -373,11 +373,6 @@ async fn complete_anthropic_with_config(
     base_url: &str, model: &str, key: &str,
     messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
 ) -> Result<Value> {
-async fn complete_anthropic(
-    messages: &[Value],
-    tools: &Value,
-    emit: &mut impl FnMut(&str),
-) -> Result<Value> {
     let mut system = String::new();
     let mut contents: Vec<Value> = Vec::new();
     for message in messages {
@@ -514,11 +509,6 @@ async fn complete_gemini(
 async fn complete_gemini_with_config(
     base_url: &str, model: &str, key: &str,
     messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
-) -> Result<Value> {
-async fn complete_gemini(
-    messages: &[Value],
-    tools: &Value,
-    emit: &mut impl FnMut(&str),
 ) -> Result<Value> {
     let mut system = String::new();
     let mut contents: Vec<Value> = Vec::new();
