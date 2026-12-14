@@ -837,6 +837,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn azure_adapter_uses_deployment_api_version_and_api_key_header() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let request = read_http_request(&mut socket).await;
+            let request_text = String::from_utf8_lossy(&request);
+            let lower = request_text.to_ascii_lowercase();
+            assert!(lower.contains("post /azure-deployment/chat/completions?api-version=2024-10-21 "));
+            assert!(lower.contains("api-key: azure-test-secret"));
+            let payload = request_text.split("\r\n\r\n").nth(1).unwrap_or("");
+            let request_json: Value = serde_json::from_str(payload).unwrap();
+            assert_eq!(request_json["model"], "azure-deployment");
+            assert_eq!(request_json["stream"], true);
+            let events = vec![
+                json!({"choices":[{"delta":{"content":"Azure response"}}]}),
+                json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"azure-call","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"README.md\"}"}}]}}]}),
+            ];
+            let mut body = events.into_iter()
+                .map(|event| format!("data: {event}\n\n"))
+                .collect::<String>();
+            body.push_str("data: [DONE]\n\n");
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(), body
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+        let messages = [json!({"role":"user","content":"read the README"})];
+        let tools = json!([{"type":"function","function":{"name":"read_file","parameters":{"type":"object"}}}]);
+        let mut emitted = String::new();
+        let result = complete_azure_with_config(
+            &format!("http://{address}/azure-deployment"),
+            "azure-deployment",
+            "azure-test-secret",
+            "2024-10-21",
+            &messages,
+            &tools,
+            &mut |text| emitted.push_str(text),
+        ).await.unwrap();
+        server.await.unwrap();
+        let message = &result["choices"][0]["message"];
+        assert_eq!(message["content"], "Azure response");
+        assert_eq!(emitted, "Azure response");
+        assert_eq!(message["tool_calls"][0]["id"], "azure-call");
+        assert_eq!(message["tool_calls"][0]["function"]["name"], "read_file");
+    }
+
+    #[tokio::test]
     async fn anthropic_adapter_sends_messages_request_and_streams_tool_use() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
