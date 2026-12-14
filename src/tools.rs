@@ -1,0 +1,16 @@
+use anyhow::{Context,Result,bail};
+use ignore::WalkBuilder;
+use std::path::{Component,Path,PathBuf};
+use std::process::Stdio;
+use tokio::process::Command;
+pub struct Workspace{root:PathBuf}
+impl Workspace{
+pub fn new(path:&Path)->Result<Self>{let root=path.canonicalize().context("workspace must exist")?;anyhow::ensure!(root.is_dir(),"workspace must be a directory");Ok(Self{root})}
+pub fn root(&self)->&Path{&self.root}
+pub fn resolve(&self,relative:&str)->Result<PathBuf>{let rel=Path::new(relative);if rel.is_absolute()||rel.components().any(|c|matches!(c,Component::ParentDir|Component::RootDir|Component::Prefix(_))){bail!("path must be workspace-relative and may not traverse parents");}let target=self.root.join(rel);let mut ancestor=target.as_path();while !ancestor.exists(){ancestor=ancestor.parent().context("invalid path")?;}let canonical=ancestor.canonicalize()?;anyhow::ensure!(canonical.starts_with(&self.root),"path escapes workspace through symlink");Ok(canonical.join(target.strip_prefix(ancestor)?))}
+pub fn read(&self,relative:&str)->Result<String>{let p=self.resolve(relative)?;let m=std::fs::metadata(&p)?;anyhow::ensure!(m.is_file()&&m.len()<=1_000_000,"not a regular file or exceeds 1 MB");Ok(std::fs::read_to_string(p)?)}
+pub fn list(&self)->Result<Vec<String>>{let mut out=Vec::new();for e in WalkBuilder::new(&self.root).hidden(false).max_depth(Some(6)).build(){let e=e?;if e.file_type().is_some_and(|t|t.is_file()){out.push(e.path().strip_prefix(&self.root)?.display().to_string());if out.len()>=500{break;}}}out.sort();Ok(out)}
+pub async fn write_approved(&self,relative:&str,content:&str)->Result<()>{let p=self.resolve(relative)?;anyhow::ensure!(confirm(&format!("Allow writing {} ({} bytes)?",p.display(),content.len()))?,"write denied");if let Some(parent)=p.parent(){std::fs::create_dir_all(parent)?;}std::fs::write(self.resolve(relative)?,content)?;Ok(())}
+pub async fn command_approved(&self,program:&str,args:&[String])->Result<()>{anyhow::ensure!(!program.trim().is_empty(),"empty executable");anyhow::ensure!(confirm(&format!("Run process: {} {}?",program,args.join(" ")))?,"command denied");let out=tokio::time::timeout(std::time::Duration::from_secs(90),Command::new(program).args(args).current_dir(&self.root).stdin(Stdio::null()).kill_on_drop(true).output()).await.context("command timed out")??;print!("{}",String::from_utf8_lossy(&out.stdout));eprint!("{}",String::from_utf8_lossy(&out.stderr));anyhow::ensure!(out.status.success(),"command exited with {}",out.status);Ok(())}
+}
+fn confirm(q:&str)->Result<bool>{use std::io::{self,Write};print!("{q} [y/N] ");io::stdout().flush()?;let mut s=String::new();io::stdin().read_line(&mut s)?;Ok(matches!(s.trim().to_ascii_lowercase().as_str(),"y"|"yes"))}
