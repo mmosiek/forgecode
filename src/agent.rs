@@ -93,11 +93,10 @@ mod permission_tests {
 #[cfg(test)]
 mod loop_tests {
     use super::*;
-    struct FakeTransport { responses: VecDeque<Value>, calls: usize }
+    struct FakeTransport { responses: VecDeque<Value> }
     impl ModelTransport for FakeTransport {
         fn complete<'a>(&'a mut self, _messages:&'a [Value], _tools:&'a Value, _emit:&'a mut (dyn FnMut(&str)+Send))->ModelFuture<'a> {
             Box::pin(async move {
-                self.calls += 1;
                 self.responses.pop_front().context("fake response queue exhausted")
             })
         }
@@ -114,7 +113,7 @@ mod loop_tests {
             json!({"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call-write-1","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"generated.txt\",\"content\":\"created by agent\"}"}}]}}]}),
             json!({"choices":[{"message":{"role":"assistant","content":"File created and verified.","tool_calls":[]}}]})
         ]);
-        let fake=FakeTransport{responses,calls:0};
+        let fake=FakeTransport{responses};
         let approval:ApprovalFn=Arc::new(|_|Box::pin(async{true}));
         let mut history=Vec::new();
         let answer=run_agent_with_transport(&root,"Create generated.txt",&mut history,fake,|_|{},approval).await.unwrap();
