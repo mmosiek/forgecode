@@ -248,12 +248,18 @@ mod security_tests {
         #[cfg(unix)]
         let (program, args) = (
             "sh",
-            vec!["-c".into(), "test -z \"$FORGE_TEST_SECRET_SENTINEL\"".into()],
+            vec![
+                "-c".into(),
+                "test -z \"$FORGE_TEST_SECRET_SENTINEL\"".into(),
+            ],
         );
         #[cfg(windows)]
         let (program, args) = (
             "cmd",
-            vec!["/C".into(), "if defined FORGE_TEST_SECRET_SENTINEL exit /b 1".into()],
+            vec![
+                "/C".into(),
+                "if defined FORGE_TEST_SECRET_SENTINEL exit /b 1".into(),
+            ],
         );
         workspace.run_command(program, &args).await.unwrap();
         std::fs::remove_dir_all(root).unwrap();
