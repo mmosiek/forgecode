@@ -1,32 +1,55 @@
 # ForgeCode
 
-Independent Rust-native AI coding assistant. Early development, not a stable release.
+Independent Rust-native AI coding assistant. Active development; not a stable release.
 
-## Status
+## Current implementation
 
-The first implementation provides a native CLI, an early egui desktop shell, OpenAI-compatible streaming chat, provider presets, model discovery, SQLite history, OS keychain credentials, workspace path checks, explicit confirmation primitives, and Git inspection.
+- Native Rust CLI and egui desktop application sharing one agent engine.
+- OpenAI-compatible Chat Completions API with streamed text and incremental tool-call parsing.
+- Tool loop with project file listing, file reads, literal search, approved file writes and approved process execution.
+- SQLite conversation persistence and OS-keychain API credentials.
+- Workspace-relative path validation and Git status/diff/history commands.
+- Desktop conversation, workspace explorer, file preview, diff panel and explicit terminal command approval.
+- CI matrix for Linux, Windows and macOS.
 
-Provider presets: OpenAI, DeepSeek, Mistral, xAI, OpenRouter, Groq, Together AI, Fireworks AI, Ollama and LM Studio. These use the OpenAI Chat Completions protocol. Anthropic, Gemini, Azure OpenAI and Bedrock need separate adapters and are not implemented. Model tool calling is not wired into the conversation loop. The desktop shell is currently an early UI shell; use CLI for live chat.
+## Providers
+
+The current adapter targets OpenAI-compatible Chat Completions APIs. Presets: OpenAI, DeepSeek, Mistral, xAI, OpenRouter, Groq, Together AI, Fireworks AI, Ollama and LM Studio. Tool calling depends on the selected model and endpoint supporting the OpenAI tool-calling format. These presets have not all been verified against live accounts.
+
+Anthropic, Google Gemini, Azure OpenAI and AWS Bedrock are not implemented yet.
 
 ## Build
 
-Install Rust stable 1.95+ and a C toolchain for bundled SQLite.
+Rust stable 1.95+ is required. Linux builds need pkg-config and libdbus development headers for the Secret Service keyring backend.
 
     cargo build --release
     cargo run -- --help
+    cargo run -- chat .
+    cargo run -- run "Inspect this project and identify the highest priority issue" .
 
-Set FORGE_PROVIDER and the matching PROVIDER_API_KEY, then run forge chat . or forge run "Explain this project" .
+Set FORGE_PROVIDER and FORGE_MODEL to select an endpoint/model. Set FORGE_BASE_URL for compatible custom endpoints. Credentials can be provided via the matching PROVIDER_API_KEY environment variable or stored with:
 
-Use FORGE_MODEL and FORGE_BASE_URL to configure the model and compatible endpoint. Local Ollama is available through FORGE_PROVIDER=ollama.
+    cargo run -- auth openai
+
+For local Ollama, start its service and set FORGE_PROVIDER=ollama. Local endpoints do not require a key.
 
 ## CLI
 
-forge chat, forge run, forge models, forge providers, forge config, forge doctor, forge auth, forge workspace, forge git and forge version.
+Commands: chat, run, models, providers, config, doctor, auth, workspace, git and version.
 
-## Security
+## Security notes
 
-Workspace path primitives reject traversal and symlink escapes. File writes and process execution primitives require interactive confirmation and commands are not run through an implicit shell. The current model chat path is text-only and does not execute tools. These controls are not a sandbox; do not use untrusted workspaces.
+The agent asks before every write and process execution. Process invocation uses a program plus argv (not an implicit shell). Workspace paths reject parent traversal and symlink escapes. These checks are not an OS sandbox and cannot eliminate TOCTOU races. Review proposed actions and do not run ForgeCode against untrusted projects.
+
+## Known limitations
+
+- Only OpenAI-compatible provider protocol is currently implemented.
+- Agent loop is bounded to 10 model turns and has no robust context compaction/cancellation yet.
+- GUI is functional early development, not a polished IDE: no Markdown renderer, syntax highlighting, full conversation browser, or persistent settings UI yet.
+- Terminal panel currently accepts a simple executable plus whitespace-separated arguments.
+- Git UI currently exposes diff; branch, commit and history workflows remain incomplete.
+- Integration tests against mock provider servers and platform packaging are still in progress.
 
 ## License
 
-Apache-2.0. See LICENSE.
+Apache-2.0. See [LICENSE](LICENSE).
