@@ -20,7 +20,7 @@ AWS Bedrock is not implemented; its SigV4 signing and model-specific request for
 
 ## Build
 
-Rust stable 1.95+ is required. Linux builds need pkg-config and libdbus development headers for the Secret Service keyring backend.
+Rust stable 1.95+ is required. `Cargo.lock` is committed and CI uses `--locked` to make dependency resolution reproducible. Linux builds need pkg-config and libdbus development headers for the Secret Service keyring backend.
 
     cargo build --release
     cargo run -- --help
