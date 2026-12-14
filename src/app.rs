@@ -152,7 +152,7 @@ impl eframe::App for ForgeApp {
                         let args = parts.map(str::to_owned).collect::<Vec<_>>();
                         if approval(format!("Run program {program:?} with arguments {args:?}?")).await { ws.run_command(program, &args).await.map_err(|e| format!("{e:#}")) } else { Err("Command denied by user".into()) }
                     } else { Err("Invalid workspace".into()) };
-                    let _ = tx.send(Event::Text(format!("\n[terminal] {result:?}\n")));
+                    let _ = tx.send(Event::Terminal(format!("\n[terminal] {result:?}\n")));
                 });
             }
         });
