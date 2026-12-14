@@ -14,9 +14,9 @@ Independent Rust-native AI coding assistant. Active development; not a stable re
 
 ## Providers
 
-The current adapter targets OpenAI-compatible Chat Completions APIs. Presets: OpenAI, DeepSeek, Mistral, xAI, OpenRouter, Groq, Together AI, Fireworks AI, Ollama and LM Studio. Tool calling depends on the selected model and endpoint supporting the OpenAI tool-calling format. These presets have not all been verified against live accounts.
+The OpenAI-compatible adapter supports OpenAI, DeepSeek, Mistral, xAI, OpenRouter, Groq, Together AI, Fireworks AI, Ollama and LM Studio. Dedicated streaming/function-calling adapters are implemented for Anthropic Messages API, Google Gemini Generative Language API and Azure OpenAI deployment endpoints. Tool calling depends on the selected model and endpoint supporting the relevant API feature. These integrations have not all been verified against live provider accounts.
 
-Anthropic, Google Gemini, Azure OpenAI and AWS Bedrock are not implemented yet.
+AWS Bedrock is not implemented; its SigV4 signing and model-specific request formats need a dedicated adapter.
 
 ## Build
 
@@ -31,7 +31,7 @@ Set FORGE_PROVIDER and FORGE_MODEL to select an endpoint/model. Set FORGE_BASE_U
 
     cargo run -- auth openai
 
-For local Ollama, start its service and set FORGE_PROVIDER=ollama. Local endpoints do not require a key.
+For local Ollama, start its service and set FORGE_PROVIDER=ollama. Local endpoints do not require a key. For Anthropic set FORGE_PROVIDER=anthropic; for Gemini set FORGE_PROVIDER=gemini; for Azure set FORGE_PROVIDER=azure, AZURE_OPENAI_ENDPOINT (or FORGE_BASE_URL) to the full deployment URL, FORGE_MODEL to the deployment name, and optionally AZURE_OPENAI_API_VERSION.
 
 ## CLI
 
@@ -43,7 +43,7 @@ The agent asks before every write and process execution. Process invocation uses
 
 ## Known limitations
 
-- Only OpenAI-compatible provider protocol is currently implemented.
+- AWS Bedrock is not implemented; provider adapters have not all been verified against live accounts.
 - Agent loop is bounded to 10 model turns and has no robust context compaction/cancellation yet.
 - GUI is functional early development, not a polished IDE: no Markdown renderer, syntax highlighting, full conversation browser, or persistent settings UI yet.
 - Terminal panel currently accepts a simple executable plus whitespace-separated arguments.
