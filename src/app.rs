@@ -2,7 +2,7 @@ use eframe::egui;
 use std::path::PathBuf;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
-enum Event { Text(String), Finished(Result<(), String>), Approval { prompt: String, response: tokio::sync::oneshot::Sender<bool> } }
+enum Event { Text(String), Terminal(String), Finished(Result<(), String>), Approval { prompt: String, response: tokio::sync::oneshot::Sender<bool> } }
 
 pub struct ForgeApp {
     workspace: String,
@@ -10,6 +10,8 @@ pub struct ForgeApp {
     model: String,
     input: String,
     terminal: String,
+    terminal_output: String,
+    api_key: String,
     transcript: Vec<(bool, String)>,
     files: Vec<String>,
     selected: Option<String>,
@@ -33,7 +35,7 @@ impl ForgeApp {
             .and_then(|w| w.list()).unwrap_or_default();
         Self {
             workspace, provider: crate::config::provider_id(), model: crate::config::model(),
-            input: String::new(), terminal: String::new(), transcript: Vec::new(), files,
+            input: String::new(), terminal: String::new(), terminal_output: String::new(), api_key: String::new(), transcript: Vec::new(), files,
             selected: None, preview: String::new(), diff: String::new(), git_status: String::new(), git_history: String::new(), git_view: "diff".into(), status: "Ready".into(),
             tx, rx, busy: false, pending_approval: None,
         }
@@ -67,6 +69,7 @@ impl eframe::App for ForgeApp {
                     if let Some((false, last)) = self.transcript.last_mut() { last.push_str(&s); }
                     else { self.status.push_str(&s); }
                 }
+                Event::Terminal(output) => self.terminal_output.push_str(&output),
                 Event::Approval { prompt, response } => { self.pending_approval = Some((prompt, response)); }
                 Event::Finished(result) => {
                     self.busy = false;
@@ -129,9 +132,14 @@ impl eframe::App for ForgeApp {
                 match self.git_view.as_str() { "status" => ui.monospace(&self.git_status), "history" => ui.monospace(&self.git_history), _ => ui.monospace(&self.diff) };
             });
             ui.separator();
+            ui.heading("Settings · API key");
+            ui.add(egui::TextEdit::singleline(&mut self.api_key).password(true).hint_text("API key (hidden)"));
+            if ui.button("Save key to OS keychain").clicked() { match crate::config::store_key(&self.provider, &mut self.api_key) { Ok(()) => self.status = "Credential stored in OS keychain".into(), Err(e) => self.status = format!("Keychain error: {e}") } }
+            ui.separator();
             ui.heading("Terminal");
             ui.label("Program and arguments (space separated)");
             ui.text_edit_singleline(&mut self.terminal);
+            egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| { ui.monospace(&self.terminal_output); });
             if ui.button("Run approved command").clicked() && !self.terminal.trim().is_empty() {
                 let command = self.terminal.trim().to_owned();
                 let tx = self.tx.clone();
