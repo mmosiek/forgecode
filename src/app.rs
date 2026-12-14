@@ -38,6 +38,7 @@ impl ForgeApp {
 
     fn send_prompt(&mut self) {
         let prompt = std::mem::take(&mut self.input);
+        crate::config::set_runtime(&self.provider, &self.model);
         if prompt.trim().is_empty() || self.busy { return; }
         self.transcript.push((true, prompt.clone()));
         self.transcript.push((false, String::new()));
