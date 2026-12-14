@@ -2,7 +2,6 @@ use anyhow::{Context, Result, bail};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use std::{
-    collections::VecDeque,
     future::Future,
     io::{self, Write},
     path::Path,
@@ -270,6 +269,7 @@ mod permission_tests {
 #[cfg(test)]
 mod loop_tests {
     use super::*;
+    use std::collections::VecDeque;
     struct FakeTransport {
         responses: VecDeque<Value>,
     }
