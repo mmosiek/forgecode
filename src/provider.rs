@@ -18,8 +18,57 @@ async fn send_retry(request:reqwest::RequestBuilder)->Result<reqwest::Response>{
 }
 pub async fn list_models()->Result<()>{let provider=crate::config::provider_id();if provider=="aws-bedrock"{bail!("AWS Bedrock adapter is not implemented yet");}if !["openai","deepseek","mistral","xai","openrouter","groq","together","fireworks","ollama","lm-studio","anthropic","gemini","azure"].contains(&provider.as_str()){bail!("Unknown provider: {provider}");}if provider=="azure"{bail!("Azure OpenAI model discovery is not exposed by this adapter; set FORGE_MODEL to your deployment name");}if provider=="anthropic"{return list_anthropic_models().await;}if provider=="gemini"{return list_gemini_models().await;}let url=format!("{}/models",crate::config::base_url().trim_end_matches('/'));let mut req=client()?.get(url);if let Some(k)=crate::config::get_key(&provider)?{req=req.bearer_auth(k);}let r=send_retry(req).await.context("model discovery failed")?;let s=r.status();if !s.is_success(){bail!("model discovery returned {s}: {}",r.text().await.unwrap_or_default());}let v:Value=r.json().await?;for m in v["data"].as_array().into_iter().flatten(){if let Some(id)=m["id"].as_str(){println!("{id}");}}Ok(())}
 fn apply_chunk(v:Value,content:&mut String,calls:&mut BTreeMap<usize,Value>,emit:&mut impl FnMut(&str)){let delta=&v["choices"][0]["delta"];if let Some(s)=delta["content"].as_str(){content.push_str(s);emit(s);}if let Some(items)=delta["tool_calls"].as_array(){for item in items{let index=item["index"].as_u64().unwrap_or(0) as usize;let call=calls.entry(index).or_insert_with(||json!({"id":"","type":"function","function":{"name":"","arguments":""}}));if let Some(id)=item["id"].as_str(){call["id"]=json!(id);}if let Some(kind)=item["type"].as_str(){call["type"]=json!(kind);}if let Some(name)=item["function"]["name"].as_str(){let old=call["function"]["name"].as_str().unwrap_or("");call["function"]["name"]=json!(format!("{old}{name}"));}if let Some(args)=item["function"]["arguments"].as_str(){let old=call["function"]["arguments"].as_str().unwrap_or("");call["function"]["arguments"]=json!(format!("{old}{args}"));}}}}
-pub async fn complete(messages:&[Value],tools:&Value,mut emit:impl FnMut(&str))->Result<Value>{let provider=crate::config::provider_id();if provider=="aws-bedrock"{bail!("AWS Bedrock adapter is not implemented yet");}if !["openai","deepseek","mistral","xai","openrouter","groq","together","fireworks","ollama","lm-studio","anthropic","gemini","azure"].contains(&provider.as_str()){bail!("Unknown provider: {provider}");}if provider=="anthropic"{return complete_anthropic(messages,tools,&mut emit).await;}if provider=="gemini"{return complete_gemini(messages,tools,&mut emit).await;}if provider=="azure"{return complete_azure(messages,tools,&mut emit).await;}let url=format!("{}/chat/completions",crate::config::base_url().trim_end_matches('/'));let body=json!({"model":crate::config::model(),"messages":messages,"tools":tools,"tool_choice":"auto","stream":true});let mut req=client()?.post(url).json(&body);if let Some(k)=crate::config::get_key(&provider)?{req=req.bearer_auth(k);}else if !["ollama","lm-studio"].contains(&provider.as_str()){bail!("No API credential configured. Run forge auth {provider} or set its environment variable.");}let response=send_retry(req).await.context("provider request failed")?;let status=response.status();if !status.is_success(){let body=response.text().await.unwrap_or_default();let secret=crate::config::get_key(&provider)?.unwrap_or_default();let safe=if secret.is_empty(){body}else{body.replace(&secret,"[REDACTED]")};bail!("provider returned {status}: {}",safe.chars().take(4000).collect::<String>());}let mut stream=response.bytes_stream();let mut buffer=Vec::new();let mut content=String::new();let mut calls=BTreeMap::new();while let Some(chunk)=stream.next().await{buffer.extend_from_slice(&chunk?);while let Some(pos)=buffer.iter().position(|b|*b==b'\n'){let line=buffer.drain(..=pos).collect::<Vec<_>>();let line=String::from_utf8_lossy(&line);let Some(data)=line.trim().strip_prefix("data:")else{continue};if data.trim()=="[DONE]"{break;}if let Ok(v)=serde_json::from_str::<Value>(data.trim()){apply_chunk(v,&mut content,&mut calls,&mut emit);}}}if !buffer.is_empty(){let line=String::from_utf8_lossy(&buffer);if let Some(data)=line.trim().strip_prefix("data:") && let Ok(v)=serde_json::from_str::<Value>(data.trim()){apply_chunk(v,&mut content,&mut calls,&mut emit);}}let tool_calls:Vec<Value>=calls.into_values().collect();Ok(json!({"choices":[{"message":{"role":"assistant","content":if content.is_empty(){Value::Null}else{json!(content)},"tool_calls":tool_calls}}]}))}
-
+pub async fn complete(messages:&[Value],tools:&Value,mut emit:impl FnMut(&str))->Result<Value>{
+ let provider=crate::config::provider_id();
+ if provider=="aws-bedrock"{bail!("AWS Bedrock adapter is not implemented yet");}
+ if !["openai","deepseek","mistral","xai","openrouter","groq","together","fireworks","ollama","lm-studio","anthropic","gemini","azure"].contains(&provider.as_str()){bail!("Unknown provider: {provider}");}
+ if provider=="anthropic"{return complete_anthropic(messages,tools,&mut emit).await;}
+ if provider=="gemini"{return complete_gemini(messages,tools,&mut emit).await;}
+ if provider=="azure"{return complete_azure(messages,tools,&mut emit).await;}
+ let key=crate::config::get_key(&provider)?;
+ if key.is_none()&&!["ollama","lm-studio"].contains(&provider.as_str()){
+  bail!("No API credential configured. Run forge auth {provider} or set its environment variable.");
+ }
+ complete_openai_compatible(&crate::config::base_url(),&crate::config::model(),key.as_deref(),messages,tools,&mut emit).await
+}
+async fn complete_openai_compatible(
+ base_url:&str,model:&str,api_key:Option<&str>,messages:&[Value],tools:&Value,emit:&mut impl FnMut(&str)
+)->Result<Value>{
+ let url=format!("{}/chat/completions",base_url.trim_end_matches('/'));
+ let body=json!({"model":model,"messages":messages,"tools":tools,"tool_choice":"auto","stream":true});
+ let mut req=client()?.post(url).json(&body);
+ if let Some(key)=api_key{req=req.bearer_auth(key);}
+ let response=send_retry(req).await.context("provider request failed")?;
+ let status=response.status();
+ if !status.is_success(){
+  let body=response.text().await.unwrap_or_default();
+  let safe=api_key.map(|key|body.replace(key,"[REDACTED]")).unwrap_or(body);
+  bail!("provider returned {status}: {}",safe.chars().take(4000).collect::<String>());
+ }
+ let mut stream=response.bytes_stream();let mut buffer=Vec::new();let mut content=String::new();let mut calls=BTreeMap::new();
+ while let Some(chunk)=stream.next().await{
+  buffer.extend_from_slice(&chunk?);
+  while let Some(pos)=buffer.iter().position(|b|*b==b'\n'){
+   let line=buffer.drain(..=pos).collect::<Vec<_>>();
+   let line=String::from_utf8_lossy(&line);
+   let Some(data)=line.trim().strip_prefix("data:")else{continue};
+   if data.trim()=="[DONE]"{continue;}
+   if let Ok(value)=serde_json::from_str::<Value>(data.trim()){
+    apply_chunk(value,&mut content,&mut calls,emit);
+   }
+  }
+ }
+ if !buffer.is_empty(){
+  let line=String::from_utf8_lossy(&buffer);
+  if let Some(data)=line.trim().strip_prefix("data:")
+   && let Ok(value)=serde_json::from_str::<Value>(data.trim())
+  {
+   apply_chunk(value,&mut content,&mut calls,emit);
+  }
+ }
+ let tool_calls:Vec<Value>=calls.into_values().collect();
+ Ok(json!({"choices":[{"message":{"role":"assistant","content":if content.is_empty(){Value::Null}else{json!(content)},"tool_calls":tool_calls}}]}))
+}
 
 async fn list_anthropic_models()->Result<()>{
  let key=crate::config::get_key("anthropic")?.context("Run forge auth anthropic to configure credentials")?;
@@ -124,4 +173,87 @@ mod tests{
   apply_chunk(json!({"choices":[{"delta":{"content":"hi"}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
   assert_eq!(content,"hi");assert_eq!(emitted,"hi");
  }
+}
+
+
+#[cfg(test)]
+mod transport_integration_tests {
+    use super::*;
+    use tokio::{io::{AsyncReadExt,AsyncWriteExt},net::TcpListener};
+
+    async fn read_http_request(socket:&mut tokio::net::TcpStream)->Vec<u8>{
+        let mut bytes=Vec::new();
+        let mut chunk=[0u8;4096];
+        loop {
+            let count=socket.read(&mut chunk).await.unwrap();
+            if count==0{break;}
+            bytes.extend_from_slice(&chunk[..count]);
+            if let Some(header_end)=bytes.windows(4).position(|w|w==b"\r\n\r\n"){
+                let headers=String::from_utf8_lossy(&bytes[..header_end]);
+                let content_len=headers.lines().find_map(|line|{
+                    let (name,value)=line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length").then(||value.trim().parse::<usize>().ok()).flatten()
+                }).unwrap_or(0);
+                if bytes.len()>=header_end+4+content_len{break;}
+            }
+        }
+        bytes
+    }
+
+    #[tokio::test]
+    async fn openai_compatible_adapter_streams_text_and_reassembles_tool_calls(){
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address=listener.local_addr().unwrap();
+        let server=tokio::spawn(async move{
+            let (mut socket,_)=listener.accept().await.unwrap();
+            let request=read_http_request(&mut socket).await;
+            let request_text=String::from_utf8_lossy(&request);
+            let payload=request_text.split("\r\n\r\n").nth(1).unwrap_or("");
+            let request_json:Value=serde_json::from_str(payload).unwrap();
+            assert_eq!(request_json["model"],"integration-test-model");
+            assert_eq!(request_json["stream"],true);
+            let body=concat!(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"hello \"}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call-1\",\"type\":\"function\",\"function\":{\"name\":\"read_\",\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"file\",\"arguments\":\"\\\"src/main.rs\\\"}\"}}]}}]}\n\n",
+                "data: [DONE]\n\n"
+            );
+            let response=format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body);
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+        let mut emitted=String::new();
+        let result=complete_openai_compatible(
+            &format!("http://{address}"),"integration-test-model",None,
+            &[json!({"role":"user","content":"inspect the entry point"})],
+            &json!([{"type":"function","function":{"name":"read_file","parameters":{"type":"object"}}}]),
+            &mut |text|emitted.push_str(text)
+        ).await.unwrap();
+        server.await.unwrap();
+        assert_eq!(emitted,"hello ");
+        let message=&result["choices"][0]["message"];
+        assert_eq!(message["content"],"hello ");
+        assert_eq!(message["tool_calls"][0]["id"],"call-1");
+        assert_eq!(message["tool_calls"][0]["function"]["name"],"read_file");
+        assert_eq!(message["tool_calls"][0]["function"]["arguments"],"{\"path\":\"src/main.rs\"}");
+    }
+
+    #[tokio::test]
+    async fn openai_compatible_adapter_redacts_api_key_from_error_body(){
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address=listener.local_addr().unwrap();
+        let server=tokio::spawn(async move{
+            let (mut socket,_)=listener.accept().await.unwrap();
+            let _=read_http_request(&mut socket).await;
+            let body="credential rejected: secret-test-key";
+            let response=format!("HTTP/1.1 401 Unauthorized\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body);
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+        let error=complete_openai_compatible(
+            &format!("http://{address}"),"integration-test-model",Some("secret-test-key"),
+            &[json!({"role":"user","content":"hello"})],&json!([]),&mut |_|{}
+        ).await.unwrap_err().to_string();
+        server.await.unwrap();
+        assert!(error.contains("[REDACTED]"));
+        assert!(!error.contains("secret-test-key"));
+    }
 }
