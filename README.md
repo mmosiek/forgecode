@@ -45,7 +45,7 @@ Run the same checks used by GitHub Actions:
     cargo build --release
     cargo build --no-default-features --release
 
-The test suite includes workspace path/symlink boundaries, write-size limits, denied file/process operations, agent tool-loop simulations, provider SSE parsing and a local mock HTTP server for the OpenAI-compatible streaming adapter. Anthropic and Gemini streaming event conversion have focused parser tests. No provider test uses a real API key or external service. Live-provider compatibility still needs validation with real accounts.
+The test suite includes workspace path/symlink boundaries, write-size limits, denied file/process operations, secret environment filtering and child-process isolation, agent tool-loop simulations, provider SSE parsing and a local mock HTTP server for the OpenAI-compatible streaming adapter. Anthropic and Gemini streaming event conversion have focused parser tests. No provider test uses a real API key or external service. Live-provider compatibility still needs validation with real accounts.
 
 CI runs this matrix on Ubuntu, Windows and macOS. A check is considered passed only when the corresponding GitHub Actions job reports success for the current PR head; cancelled, queued, action-required and failed runs are not passes.
 
@@ -55,7 +55,7 @@ Commands: chat, run, models, providers, config, doctor, auth, workspace, git and
 
 ## Security notes
 
-The agent asks before every write and process execution. Process invocation uses a program plus argv (not an implicit shell). Workspace paths reject parent traversal and symlink escapes. These checks are not an OS sandbox and cannot eliminate TOCTOU races. Review proposed actions and do not run ForgeCode against untrusted projects.
+The agent asks before every write and process execution; a rejected operation terminates the current agent turn rather than allowing a different tool to bypass the denial. Process invocation uses a program plus argv (not an implicit shell). Child processes start with a cleared environment and receive only non-secret parent variables; known secret values are redacted from captured output. Workspace paths reject parent traversal and symlink escapes. These checks are not an OS sandbox and cannot eliminate TOCTOU races. Review proposed actions and do not run ForgeCode against untrusted projects.
 
 ## Known limitations
 
