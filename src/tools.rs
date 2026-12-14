@@ -221,6 +221,8 @@ mod security_tests {
     fn filters_secret_environment_names() {
         assert!(is_sensitive_env("OPENAI_API_KEY"));
         assert!(is_sensitive_env("GITHUB_TOKEN"));
+        assert!(is_sensitive_env("AWS_ACCESS_KEY_ID"));
+        assert!(is_sensitive_env("SSH_PRIVATE_KEY"));
         assert!(is_sensitive_env("CI_PASSWORD"));
         assert!(!is_sensitive_env("PATH"));
         assert!(!is_sensitive_env("RUST_LOG"));
