@@ -288,11 +288,11 @@ mod tests {
  fn anthropic_sse_events_assemble_tool_input() {
   let mut content=String::new();let mut calls=BTreeMap::new();let mut emitted=String::new();
   apply_anthropic_event(json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"write_file"}}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
-  apply_anthropic_event(json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"new.txt\\""}}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
-  apply_anthropic_event(json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":",\\"content\\":\\"hello\\"}"}}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
+  apply_anthropic_event(json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":r#"{"path":"new.txt""#}}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
+  apply_anthropic_event(json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":r#", "content":"hello"}"#}}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
   assert_eq!(calls[&1]["id"],"toolu_1");
   assert_eq!(calls[&1]["function"]["name"],"write_file");
-  assert_eq!(calls[&1]["function"]["arguments"],"{\\"path\\":\\"new.txt\\",\\"content\\":\\"hello\\"}");
+  assert_eq!(calls[&1]["function"]["arguments"],r#"{"path":"new.txt", "content":"hello"}"#);
  }
 
  #[test]
