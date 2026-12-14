@@ -853,18 +853,20 @@ mod tests {
                 json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_mock","name":"read_file","input":{}}}),
                 json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"README.md\"}"}}),
             ];
-            let body = events.into_iter()
+            let body = events
+                .into_iter()
                 .map(|event| format!("data: {event}\n\n"))
                 .collect::<String>();
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(), body
+                body.len(),
+                body
             );
             socket.write_all(response.as_bytes()).await.unwrap();
         });
         let messages = [
             json!({"role":"system","content":"Use tools carefully."}),
-            json!({"role":"user","content":"Read the README."})
+            json!({"role":"user","content":"Read the README."}),
         ];
         let tools = json!([{"type":"function","function":{"name":"read_file","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}]);
         let mut emitted = String::new();
@@ -875,14 +877,21 @@ mod tests {
             &messages,
             &tools,
             &mut |text| emitted.push_str(text),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         server.await.unwrap();
         let message = &result["choices"][0]["message"];
         assert_eq!(message["content"], "Anthropic response");
         assert_eq!(emitted, "Anthropic response");
         assert_eq!(message["tool_calls"][0]["id"], "toolu_mock");
         assert_eq!(message["tool_calls"][0]["function"]["name"], "read_file");
-        let args: Value = serde_json::from_str(message["tool_calls"][0]["function"]["arguments"].as_str().unwrap()).unwrap();
+        let args: Value = serde_json::from_str(
+            message["tool_calls"][0]["function"]["arguments"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(args["path"], "README.md");
     }
 
@@ -895,13 +904,21 @@ mod tests {
             let request = read_http_request(&mut socket).await;
             let request_text = String::from_utf8_lossy(&request);
             let lower = request_text.to_ascii_lowercase();
-            assert!(lower.contains("post /v1beta/models/gemini-integration-test:streamgeneratecontent?alt=sse "));
+            assert!(lower.contains(
+                "post /v1beta/models/gemini-integration-test:streamgeneratecontent?alt=sse "
+            ));
             assert!(lower.contains("x-goog-api-key: gemini-test-secret"));
             assert!(!lower.lines().next().unwrap_or("").contains("key="));
             let payload = request_text.split("\r\n\r\n").nth(1).unwrap_or("");
             let request_json: Value = serde_json::from_str(payload).unwrap();
-            assert_eq!(request_json["systemInstruction"]["parts"][0]["text"], "Follow the system instruction.");
-            assert_eq!(request_json["tools"][0]["functionDeclarations"][0]["name"], "read_file");
+            assert_eq!(
+                request_json["systemInstruction"]["parts"][0]["text"],
+                "Follow the system instruction."
+            );
+            assert_eq!(
+                request_json["tools"][0]["functionDeclarations"][0]["name"],
+                "read_file"
+            );
             let event = json!({"candidates":[{"content":{"parts":[
                 {"text":"Gemini response"},
                 {"functionCall":{"name":"read_file","args":{"path":"README.md"}}}
@@ -909,13 +926,14 @@ mod tests {
             let body = format!("data: {event}\n\n");
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(), body
+                body.len(),
+                body
             );
             socket.write_all(response.as_bytes()).await.unwrap();
         });
         let messages = [
             json!({"role":"system","content":"Follow the system instruction."}),
-            json!({"role":"user","content":"Read the README."})
+            json!({"role":"user","content":"Read the README."}),
         ];
         let tools = json!([{"type":"function","function":{"name":"read_file","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}]);
         let mut emitted = String::new();
@@ -926,13 +944,20 @@ mod tests {
             &messages,
             &tools,
             &mut |text| emitted.push_str(text),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         server.await.unwrap();
         let message = &result["choices"][0]["message"];
         assert_eq!(message["content"], "Gemini response");
         assert_eq!(emitted, "Gemini response");
         assert_eq!(message["tool_calls"][0]["function"]["name"], "read_file");
-        let args: Value = serde_json::from_str(message["tool_calls"][0]["function"]["arguments"].as_str().unwrap()).unwrap();
+        let args: Value = serde_json::from_str(
+            message["tool_calls"][0]["function"]["arguments"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(args["path"], "README.md");
     }
 
