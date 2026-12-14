@@ -166,10 +166,10 @@ impl eframe::App for ForgeApp {
                     });
                 });
         }
-        if let Some(answer) = approval_answer {
-            if let Some((_, response)) = self.pending_approval.take() {
-                let _ = response.send(answer);
-            }
+        if let Some(answer) = approval_answer
+            && let Some((_, response)) = self.pending_approval.take()
+        {
+            let _ = response.send(answer);
         }
 
         ui.vertical(|ui| {
