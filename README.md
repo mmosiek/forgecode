@@ -35,6 +35,20 @@ The tag-triggered release workflow produces platform binary archives (tar.gz on 
 
 For local Ollama, start its service and set FORGE_PROVIDER=ollama. Local endpoints do not require a key. For Anthropic set FORGE_PROVIDER=anthropic; for Gemini set FORGE_PROVIDER=gemini; for Azure set FORGE_PROVIDER=azure, AZURE_OPENAI_ENDPOINT (or FORGE_BASE_URL) to the full deployment URL, FORGE_MODEL to the deployment name, and optionally AZURE_OPENAI_API_VERSION.
 
+## Validation
+
+Run the same checks used by GitHub Actions:
+
+    cargo fmt --all -- --check
+    cargo clippy --all-targets --all-features -- -D warnings
+    cargo test --all-features
+    cargo build --release
+    cargo build --no-default-features --release
+
+The test suite includes workspace path/symlink boundaries, write-size limits, denied file/process operations, agent tool-loop simulations, provider SSE parsing and a local mock HTTP server for the OpenAI-compatible streaming adapter. Anthropic and Gemini streaming event conversion have focused parser tests. No provider test uses a real API key or external service. Live-provider compatibility still needs validation with real accounts.
+
+CI runs this matrix on Ubuntu, Windows and macOS. A check is considered passed only when the corresponding GitHub Actions job reports success for the current PR head; cancelled, queued, action-required and failed runs are not passes.
+
 ## CLI
 
 Commands: chat, run, models, providers, config, doctor, auth, workspace, git and version.
@@ -46,11 +60,11 @@ The agent asks before every write and process execution. Process invocation uses
 ## Known limitations
 
 - AWS Bedrock is not implemented; provider adapters have not all been verified against live accounts.
-- Agent loop is bounded to 10 model turns and has no robust context compaction/cancellation yet.
+- Agent loop is bounded to 10 model turns and has no robust context compaction, cancellation or token/usage accounting.
 - GUI is functional early development, not a polished IDE: no Markdown renderer, syntax highlighting, or persistent conversation browser. Provider/model selection is in-memory; API keys are stored in the OS keychain.
 - Terminal panel currently accepts a simple executable plus whitespace-separated arguments.
 - Git UI exposes status, diff and history; branch switching, staging, commit creation and push workflows remain incomplete.
-- Provider adapters need mock-server regression suites and live-account verification. Release archives are automated; signed native installers are not yet produced.
+- Mock HTTP coverage currently targets the OpenAI-compatible adapter; Anthropic and Gemini have parser tests but still need protocol-level mock-server tests and live-account verification. Release archives are automated; signed native installers are not yet produced.
 
 ## License
 
