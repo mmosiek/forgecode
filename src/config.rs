@@ -72,10 +72,10 @@ pub fn get_key(id: &str) -> Result<Option<String>> {
     } else {
         format!("{}_API_KEY", id.to_ascii_uppercase().replace("-", "_"))
     };
-    if let Ok(v) = std::env::var(env) {
-        if !v.is_empty() {
-            return Ok(Some(v));
-        }
+    if let Ok(v) = std::env::var(env)
+        && !v.is_empty()
+    {
+        return Ok(Some(v));
     }
     let entry = keyring::Entry::new("forgecode", id).context("could not open OS keychain")?;
     match entry.get_password() {
