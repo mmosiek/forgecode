@@ -450,7 +450,7 @@ async fn complete_anthropic(
             let Ok(v) = serde_json::from_str::<Value>(data.trim()) else {
                 continue;
             };
-            apply_anthropic_event(v, &mut content, &mut calls, &mut emit);
+            apply_anthropic_event(v, &mut content, &mut calls, emit);
         }
     }
     let tool_calls: Vec<Value> = calls
