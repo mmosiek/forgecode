@@ -88,8 +88,9 @@ pub fn store_key(id: &str, key: &mut String) -> Result<()> {
     if key.trim().is_empty() {
         bail!("API key may not be empty");
     }
-    keyring::Entry::new("forgecode", id)?.set_password(key)?;
+    let result = keyring::Entry::new("forgecode", id).and_then(|entry| entry.set_password(key));
     zeroize::Zeroize::zeroize(key);
+    result.context("could not store credential in OS keychain")?;
     Ok(())
 }
 pub fn save_key(id: &str) -> Result<()> {
