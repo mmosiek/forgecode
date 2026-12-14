@@ -361,12 +361,23 @@ async fn list_anthropic_models() -> Result<()> {
     Ok(())
 }
 async fn complete_anthropic(
+    messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
+) -> Result<Value> {
+    let key = crate::config::get_key("anthropic")?
+        .context("Run forge auth anthropic to configure credentials")?;
+    let base_url = crate::config::base_url();
+    let model = crate::config::model();
+    complete_anthropic_with_config(&base_url, &model, &key, messages, tools, emit).await
+}
+async fn complete_anthropic_with_config(
+    base_url: &str, model: &str, key: &str,
+    messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
+) -> Result<Value> {
+async fn complete_anthropic(
     messages: &[Value],
     tools: &Value,
     emit: &mut impl FnMut(&str),
 ) -> Result<Value> {
-    let key = crate::config::get_key("anthropic")?
-        .context("Run forge auth anthropic to configure credentials")?;
     let mut system = String::new();
     let mut contents: Vec<Value> = Vec::new();
     for message in messages {
@@ -410,17 +421,17 @@ async fn complete_anthropic(
         }
     }
     let anthro_tools:Vec<Value>=tools.as_array().into_iter().flatten().map(|t|json!({"name":t["function"]["name"],"description":t["function"]["description"],"input_schema":t["function"]["parameters"]})).collect();
-    let mut body = json!({"model":crate::config::model(),"max_tokens":8192,"stream":true,"messages":contents,"tools":anthro_tools});
+    let mut body = json!({"model":model,"max_tokens":8192,"stream":true,"messages":contents,"tools":anthro_tools});
     if !system.is_empty() {
         body["system"] = json!(system);
     }
     let url = format!(
         "{}/messages",
-        crate::config::base_url().trim_end_matches('/')
+        base_url.trim_end_matches('/')
     );
     let req = client()?
         .post(url)
-        .header("x-api-key", &key)
+        .header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")
         .json(&body);
     let response = send_retry(req).await.context("Anthropic request failed")?;
@@ -429,7 +440,7 @@ async fn complete_anthropic(
         let text = response.text().await.unwrap_or_default();
         bail!(
             "Anthropic returned {status}: {}",
-            redact_provider_body(text, &key)
+            redact_provider_body(text, key)
                 .chars()
                 .take(4000)
                 .collect::<String>()
@@ -492,12 +503,23 @@ async fn list_gemini_models() -> Result<()> {
     Ok(())
 }
 async fn complete_gemini(
+    messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
+) -> Result<Value> {
+    let key = crate::config::get_key("gemini")?
+        .context("Run forge auth gemini to configure credentials")?;
+    let base_url = crate::config::base_url();
+    let model = crate::config::model();
+    complete_gemini_with_config(&base_url, &model, &key, messages, tools, emit).await
+}
+async fn complete_gemini_with_config(
+    base_url: &str, model: &str, key: &str,
+    messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
+) -> Result<Value> {
+async fn complete_gemini(
     messages: &[Value],
     tools: &Value,
     emit: &mut impl FnMut(&str),
 ) -> Result<Value> {
-    let key = crate::config::get_key("gemini")?
-        .context("Run forge auth gemini to configure credentials")?;
     let mut system = String::new();
     let mut contents: Vec<Value> = Vec::new();
     let mut tool_names = std::collections::HashMap::<String, String>::new();
@@ -553,15 +575,15 @@ async fn complete_gemini(
     if !system.is_empty() {
         body["systemInstruction"] = json!({"parts":[{"text":system}]});
     }
-    let model = crate::config::model();
+    let model = model.to_owned();
     let url = format!(
         "{}/models/{}:streamGenerateContent",
-        crate::config::base_url().trim_end_matches('/'),
+        base_url.trim_end_matches('/'),
         model
     );
     let req = client()?
         .post(url)
-        .header("x-goog-api-key", &key)
+        .header("x-goog-api-key", key)
         .query(&[("alt", "sse".to_owned())])
         .json(&body);
     let response = send_retry(req).await.context("Gemini request failed")?;
@@ -570,7 +592,7 @@ async fn complete_gemini(
         let text = response.text().await.unwrap_or_default();
         bail!(
             "Gemini returned {status}: {}",
-            redact_provider_body(text, &key)
+            redact_provider_body(text, key)
                 .chars()
                 .take(4000)
                 .collect::<String>()
