@@ -618,7 +618,7 @@ async fn complete_azure(
         endpoint.trim_end_matches('/')
     );
     let body = json!({"model":crate::config::model(),"messages":messages,"tools":tools,"tool_choice":"auto","stream":true});
-    let req = client()?.post(url).header("api-key", key).json(&body);
+    let req = client()?.post(url).header("api-key", &key).json(&body);
     let response = send_retry(req)
         .await
         .context("Azure OpenAI request failed")?;
