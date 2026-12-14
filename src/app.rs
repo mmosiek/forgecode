@@ -24,6 +24,7 @@ pub struct ForgeApp {
     tx: UnboundedSender<Event>,
     rx: UnboundedReceiver<Event>,
     busy: bool,
+    history: std::sync::Arc<tokio::sync::Mutex<Vec<serde_json::Value>>>,
     pending_approval: Option<(String, tokio::sync::oneshot::Sender<bool>)>,
 }
 
@@ -37,7 +38,7 @@ impl ForgeApp {
             workspace, provider: crate::config::provider_id(), model: crate::config::model(),
             input: String::new(), terminal: String::new(), terminal_output: String::new(), api_key: String::new(), transcript: Vec::new(), files,
             selected: None, preview: String::new(), diff: String::new(), git_status: String::new(), git_history: String::new(), git_view: "diff".into(), status: "Ready".into(),
-            tx, rx, busy: false, pending_approval: None,
+            tx, rx, busy: false, history: std::sync::Arc::new(tokio::sync::Mutex::new(Vec::new())), pending_approval: None,
         }
     }
 
@@ -52,8 +53,10 @@ impl ForgeApp {
         let path = PathBuf::from(self.workspace.clone());
         let tx = self.tx.clone();
         let approval = gui_approval(tx.clone());
+        let history = self.history.clone();
         tokio::spawn(async move {
-            let result = crate::agent::run_agent(&path, &prompt, |s| {
+            let mut history = history.lock().await;
+            let result = crate::agent::run_agent_with_history(&path, &prompt, &mut history, |s| {
                 let _ = tx.send(Event::Text(s.to_owned()));
             }, approval).await;
             let _ = tx.send(Event::Finished(result.map(|_| ()).map_err(|e| format!("{e:#}"))));
