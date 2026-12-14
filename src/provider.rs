@@ -830,6 +830,112 @@ mod tests {
         assert!(!error.contains("secret-test-key"));
     }
 
+    #[tokio::test]
+    async fn anthropic_adapter_sends_messages_request_and_streams_tool_use() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let request = read_http_request(&mut socket).await;
+            let request_text = String::from_utf8_lossy(&request);
+            let lower = request_text.to_ascii_lowercase();
+            assert!(lower.contains("post /v1/messages "));
+            assert!(lower.contains("x-api-key: anthropic-test-secret"));
+            assert!(lower.contains("anthropic-version: 2023-06-01"));
+            let payload = request_text.split("\r\n\r\n").nth(1).unwrap_or("");
+            let request_json: Value = serde_json::from_str(payload).unwrap();
+            assert_eq!(request_json["model"], "claude-integration-test");
+            assert_eq!(request_json["stream"], true);
+            assert_eq!(request_json["system"], "Use tools carefully.");
+            assert_eq!(request_json["tools"][0]["name"], "read_file");
+            let events = vec![
+                json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Anthropic response"}}),
+                json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_mock","name":"read_file","input":{}}}),
+                json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"README.md\"}"}}),
+            ];
+            let body = events.into_iter()
+                .map(|event| format!("data: {event}\n\n"))
+                .collect::<String>();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(), body
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+        let messages = [
+            json!({"role":"system","content":"Use tools carefully."}),
+            json!({"role":"user","content":"Read the README."})
+        ];
+        let tools = json!([{"type":"function","function":{"name":"read_file","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}]);
+        let mut emitted = String::new();
+        let result = complete_anthropic_with_config(
+            &format!("http://{address}/v1"),
+            "claude-integration-test",
+            "anthropic-test-secret",
+            &messages,
+            &tools,
+            &mut |text| emitted.push_str(text),
+        ).await.unwrap();
+        server.await.unwrap();
+        let message = &result["choices"][0]["message"];
+        assert_eq!(message["content"], "Anthropic response");
+        assert_eq!(emitted, "Anthropic response");
+        assert_eq!(message["tool_calls"][0]["id"], "toolu_mock");
+        assert_eq!(message["tool_calls"][0]["function"]["name"], "read_file");
+        let args: Value = serde_json::from_str(message["tool_calls"][0]["function"]["arguments"].as_str().unwrap()).unwrap();
+        assert_eq!(args["path"], "README.md");
+    }
+
+    #[tokio::test]
+    async fn gemini_adapter_sends_api_key_header_and_streams_function_call() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let request = read_http_request(&mut socket).await;
+            let request_text = String::from_utf8_lossy(&request);
+            let lower = request_text.to_ascii_lowercase();
+            assert!(lower.contains("post /v1beta/models/gemini-integration-test:streamgeneratecontent?alt=sse "));
+            assert!(lower.contains("x-goog-api-key: gemini-test-secret"));
+            assert!(!lower.lines().next().unwrap_or("").contains("key="));
+            let payload = request_text.split("\r\n\r\n").nth(1).unwrap_or("");
+            let request_json: Value = serde_json::from_str(payload).unwrap();
+            assert_eq!(request_json["systemInstruction"]["parts"][0]["text"], "Follow the system instruction.");
+            assert_eq!(request_json["tools"][0]["functionDeclarations"][0]["name"], "read_file");
+            let event = json!({"candidates":[{"content":{"parts":[
+                {"text":"Gemini response"},
+                {"functionCall":{"name":"read_file","args":{"path":"README.md"}}}
+            ]}}]});
+            let body = format!("data: {event}\n\n");
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(), body
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+        let messages = [
+            json!({"role":"system","content":"Follow the system instruction."}),
+            json!({"role":"user","content":"Read the README."})
+        ];
+        let tools = json!([{"type":"function","function":{"name":"read_file","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}]);
+        let mut emitted = String::new();
+        let result = complete_gemini_with_config(
+            &format!("http://{address}/v1beta"),
+            "gemini-integration-test",
+            "gemini-test-secret",
+            &messages,
+            &tools,
+            &mut |text| emitted.push_str(text),
+        ).await.unwrap();
+        server.await.unwrap();
+        let message = &result["choices"][0]["message"];
+        assert_eq!(message["content"], "Gemini response");
+        assert_eq!(emitted, "Gemini response");
+        assert_eq!(message["tool_calls"][0]["function"]["name"], "read_file");
+        let args: Value = serde_json::from_str(message["tool_calls"][0]["function"]["arguments"].as_str().unwrap()).unwrap();
+        assert_eq!(args["path"], "README.md");
+    }
+
     #[test]
     fn anthropic_sse_events_assemble_tool_input() {
         let mut content = String::new();
