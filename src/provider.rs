@@ -39,7 +39,11 @@ pub fn print_catalog() {
     println!("aws-bedrock  AWS Bedrock — not implemented (SigV4 adapter required)");
 }
 fn redact_provider_body(body: String, secret: &str) -> String {
-    if secret.is_empty() { body } else { body.replace(secret, "[REDACTED]") }
+    if secret.is_empty() {
+        body
+    } else {
+        body.replace(secret, "[REDACTED]")
+    }
 }
 fn client() -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
@@ -116,7 +120,10 @@ pub async fn list_models() -> Result<()> {
     if !s.is_success() {
         let body = r.text().await.unwrap_or_default();
         let secret = crate::config::get_key(&provider)?.unwrap_or_default();
-        bail!("model discovery returned {s}: {}", redact_provider_body(body, &secret));
+        bail!(
+            "model discovery returned {s}: {}",
+            redact_provider_body(body, &secret)
+        );
     }
     let v: Value = r.json().await?;
     for m in v["data"].as_array().into_iter().flatten() {
@@ -331,7 +338,7 @@ async fn list_anthropic_models() -> Result<()> {
         .context("Run forge auth anthropic to configure credentials")?;
     let url = format!("{}/models", crate::config::base_url().trim_end_matches('/'));
     let req = client()?
-         .get(url)
+        .get(url)
         .header("x-api-key", &key)
         .header("anthropic-version", "2023-06-01");
     let response = send_retry(req)
@@ -340,7 +347,10 @@ async fn list_anthropic_models() -> Result<()> {
     let status = response.status();
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
-        bail!("Anthropic model discovery returned {status}: {}", redact_provider_body(body, &key));
+        bail!(
+            "Anthropic model discovery returned {status}: {}",
+            redact_provider_body(body, &key)
+        );
     }
     let value: Value = response.json().await?;
     for model in value["data"].as_array().into_iter().flatten() {
@@ -409,7 +419,7 @@ async fn complete_anthropic(
         crate::config::base_url().trim_end_matches('/')
     );
     let req = client()?
-         .post(url)
+        .post(url)
         .header("x-api-key", &key)
         .header("anthropic-version", "2023-06-01")
         .json(&body);
@@ -417,7 +427,13 @@ async fn complete_anthropic(
     let status = response.status();
     if !status.is_success() {
         let text = response.text().await.unwrap_or_default();
-        bail!("Anthropic returned {status}: {}", redact_provider_body(text, &key).chars().take(4000).collect::<String>());
+        bail!(
+            "Anthropic returned {status}: {}",
+            redact_provider_body(text, &key)
+                .chars()
+                .take(4000)
+                .collect::<String>()
+        );
     }
     let mut stream = response.bytes_stream();
     let mut buffer = Vec::new();
@@ -462,7 +478,10 @@ async fn list_gemini_models() -> Result<()> {
     let status = response.status();
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
-        bail!("Gemini model discovery returned {status}: {}", redact_provider_body(body, &key));
+        bail!(
+            "Gemini model discovery returned {status}: {}",
+            redact_provider_body(body, &key)
+        );
     }
     let value: Value = response.json().await?;
     for model in value["models"].as_array().into_iter().flatten() {
@@ -541,7 +560,7 @@ async fn complete_gemini(
         model
     );
     let req = client()?
-         .post(url)
+        .post(url)
         .header("x-goog-api-key", &key)
         .query(&[("alt", "sse".to_owned())])
         .json(&body);
@@ -549,7 +568,13 @@ async fn complete_gemini(
     let status = response.status();
     if !status.is_success() {
         let text = response.text().await.unwrap_or_default();
-        bail!("Gemini returned {status}: {}", redact_provider_body(text, &key).chars().take(4000).collect::<String>());
+        bail!(
+            "Gemini returned {status}: {}",
+            redact_provider_body(text, &key)
+                .chars()
+                .take(4000)
+                .collect::<String>()
+        );
     }
     let mut stream = response.bytes_stream();
     let mut buffer = Vec::new();
@@ -600,7 +625,13 @@ async fn complete_azure(
     let status = response.status();
     if !status.is_success() {
         let text = response.text().await.unwrap_or_default();
-        bail!("Azure OpenAI returned {status}: {}", redact_provider_body(text, &key).chars().take(4000).collect::<String>());
+        bail!(
+            "Azure OpenAI returned {status}: {}",
+            redact_provider_body(text, &key)
+                .chars()
+                .take(4000)
+                .collect::<String>()
+        );
     }
     let mut stream = response.bytes_stream();
     let mut buffer = Vec::new();
