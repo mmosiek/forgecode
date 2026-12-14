@@ -102,6 +102,7 @@ impl Workspace {
             Command::new(program)
                 .args(args)
                 .current_dir(&self.root)
+                .env_clear()
                 .envs(std::env::vars().filter(|(key, _)| !is_sensitive_env(key)))
                 .stdin(Stdio::null())
                 .kill_on_drop(true)
@@ -240,6 +241,22 @@ mod security_tests {
         assert_eq!(output, "token=[REDACTED] password=[REDACTED]");
     }
     #[tokio::test]
+    #[tokio::test]
+    async fn subprocess_does_not_inherit_secret_environment_variables() {
+        let root = std::env::temp_dir().join(format!("forge-env-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let workspace = Workspace::new(&root).unwrap();
+        let secret = std::env::var("FORGE_TEST_SECRET_SENTINEL");
+        let executable = std::env::current_exe().unwrap();
+        let output = workspace
+            .run_command(executable.to_str().unwrap(), &["--list".into()])
+            .await
+            .unwrap();
+        if let Ok(secret) = secret {
+            assert!(!output.contains(&secret), "child process inherited a test secret");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
     async fn rejects_oversized_write_before_creating_file() {
         let root = std::env::temp_dir().join(format!("forge-size-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
