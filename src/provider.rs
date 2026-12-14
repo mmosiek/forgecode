@@ -70,6 +70,38 @@ async fn complete_openai_compatible(
  Ok(json!({"choices":[{"message":{"role":"assistant","content":if content.is_empty(){Value::Null}else{json!(content)},"tool_calls":tool_calls}}]}))
 }
 
+
+fn apply_anthropic_event(v:Value,content:&mut String,calls:&mut BTreeMap<usize,Value>,emit:&mut impl FnMut(&str)){
+ match v["type"].as_str().unwrap_or(""){
+  "content_block_start" if v["content_block"]["type"]=="tool_use"=>{
+   let index=v["index"].as_u64().unwrap_or(0) as usize;
+   calls.insert(index,json!({"id":v["content_block"]["id"],"type":"function","function":{"name":v["content_block"]["name"],"arguments":""}}));
+  },
+  "content_block_delta"=>{
+   let index=v["index"].as_u64().unwrap_or(0) as usize;
+   if let Some(text)=v["delta"]["text"].as_str(){content.push_str(text);emit(text);}
+   if v["delta"]["type"]=="input_json_delta"
+    && let Some(partial)=v["delta"]["partial_json"].as_str()
+    && let Some(call)=calls.get_mut(&index)
+   {
+    let old=call["function"]["arguments"].as_str().unwrap_or("");
+    call["function"]["arguments"]=json!(format!("{old}{partial}"));
+   }
+  },
+  _=>{}
+ }
+}
+fn apply_gemini_event(v:Value,content:&mut String,calls:&mut BTreeMap<usize,Value>,emit:&mut impl FnMut(&str)){
+ for(index,part)in v["candidates"][0]["content"]["parts"].as_array().into_iter().flatten().enumerate(){
+  if let Some(text)=part["text"].as_str(){content.push_str(text);emit(text);}
+  if let Some(function)=part.get("functionCall"){
+   let name=function["name"].as_str().unwrap_or("");
+   let args=function.get("args").cloned().unwrap_or(json!({}));
+   calls.insert(index,json!({"id":uuid::Uuid::new_v4().to_string(),"type":"function","function":{"name":name,"arguments":args.to_string()}}));
+  }
+ }
+}
+
 async fn list_anthropic_models()->Result<()>{
  let key=crate::config::get_key("anthropic")?.context("Run forge auth anthropic to configure credentials")?;
  let url=format!("{}/models",crate::config::base_url().trim_end_matches('/'));
@@ -100,11 +132,7 @@ async fn complete_anthropic(messages:&[Value],tools:&Value,emit:&mut impl FnMut(
  let req=client()?.post(url).header("x-api-key",key).header("anthropic-version","2023-06-01").json(&body);let response=send_retry(req).await.context("Anthropic request failed")?;
  let status=response.status();if !status.is_success(){let text=response.text().await.unwrap_or_default();bail!("Anthropic returned {status}: {}",text.chars().take(4000).collect::<String>());}
  let mut stream=response.bytes_stream();let mut buffer=Vec::new();let mut content=String::new();let mut calls=BTreeMap::<usize,Value>::new();
- while let Some(chunk)=stream.next().await{buffer.extend_from_slice(&chunk?);while let Some(pos)=buffer.iter().position(|b|*b==b'\n'){let line=buffer.drain(..=pos).collect::<Vec<_>>();let line=String::from_utf8_lossy(&line);let Some(data)=line.trim().strip_prefix("data:")else{continue};let Ok(v)=serde_json::from_str::<Value>(data.trim())else{continue};match v["type"].as_str().unwrap_or(""){
-  "content_block_start"=>{if v["content_block"]["type"]=="tool_use"{let i=v["index"].as_u64().unwrap_or(0) as usize;calls.insert(i,json!({"id":v["content_block"]["id"],"type":"function","function":{"name":v["content_block"]["name"],"arguments":""}}));}},
-  "content_block_delta"=>{let i=v["index"].as_u64().unwrap_or(0) as usize;if let Some(s)=v["delta"]["text"].as_str(){content.push_str(s);emit(s);}if v["delta"]["type"]=="input_json_delta" && let Some(s)=v["delta"]["partial_json"].as_str() && let Some(call)=calls.get_mut(&i){let old=call["function"]["arguments"].as_str().unwrap_or("");call["function"]["arguments"]=json!(format!("{old}{s}"));}},
-  _=>{}
- }}}
+ while let Some(chunk)=stream.next().await{buffer.extend_from_slice(&chunk?);while let Some(pos)=buffer.iter().position(|b|*b==b'\n'){let line=buffer.drain(..=pos).collect::<Vec<_>>();let line=String::from_utf8_lossy(&line);let Some(data)=line.trim().strip_prefix("data:")else{continue};let Ok(v)=serde_json::from_str::<Value>(data.trim())else{continue};apply_anthropic_event(v,&mut content,&mut calls,&mut emit);}}
  let tool_calls:Vec<Value>=calls.into_values().map(|mut c|{if c["function"]["arguments"].as_str().unwrap_or("").is_empty(){c["function"]["arguments"]=json!("{}");}c}).collect();
  Ok(json!({"choices":[{"message":{"role":"assistant","content":if content.is_empty(){Value::Null}else{json!(content)},"tool_calls":tool_calls}}]}))
 }
@@ -139,7 +167,7 @@ async fn complete_gemini(messages:&[Value],tools:&Value,emit:&mut impl FnMut(&st
  let req=client()?.post(url).query(&[("key",key),("alt","sse".to_owned())]).json(&body);let response=send_retry(req).await.context("Gemini request failed")?;
  let status=response.status();if !status.is_success(){let text=response.text().await.unwrap_or_default();bail!("Gemini returned {status}: {}",text.chars().take(4000).collect::<String>());}
  let mut stream=response.bytes_stream();let mut buffer=Vec::new();let mut content=String::new();let mut calls=BTreeMap::<usize,Value>::new();
- while let Some(chunk)=stream.next().await{buffer.extend_from_slice(&chunk?);while let Some(pos)=buffer.iter().position(|b|*b==b'\n'){let line=buffer.drain(..=pos).collect::<Vec<_>>();let line=String::from_utf8_lossy(&line);let Some(data)=line.trim().strip_prefix("data:")else{continue};let Ok(v)=serde_json::from_str::<Value>(data.trim())else{continue};for(index,part)in v["candidates"][0]["content"]["parts"].as_array().into_iter().flatten().enumerate(){if let Some(s)=part["text"].as_str(){content.push_str(s);emit(s);}if let Some(fc)=part.get("functionCall"){let name=fc["name"].as_str().unwrap_or("");let args=fc.get("args").cloned().unwrap_or(json!({}));calls.insert(index,json!({"id":uuid::Uuid::new_v4().to_string(),"type":"function","function":{"name":name,"arguments":args.to_string()}}));}}}}
+ while let Some(chunk)=stream.next().await{buffer.extend_from_slice(&chunk?);while let Some(pos)=buffer.iter().position(|b|*b==b'\n'){let line=buffer.drain(..=pos).collect::<Vec<_>>();let line=String::from_utf8_lossy(&line);let Some(data)=line.trim().strip_prefix("data:")else{continue};let Ok(v)=serde_json::from_str::<Value>(data.trim())else{continue};apply_gemini_event(v,&mut content,&mut calls,emit);}}
  let tool_calls:Vec<Value>=calls.into_values().collect();Ok(json!({"choices":[{"message":{"role":"assistant","content":if content.is_empty(){Value::Null}else{json!(content)},"tool_calls":tool_calls}}]}))
 }
 
@@ -157,8 +185,11 @@ async fn complete_azure(messages:&[Value],tools:&Value,emit:&mut impl FnMut(&str
 }
 
 #[cfg(test)]
-mod tests{
+mod tests {
  use super::*;
+ use tokio::{io::{AsyncReadExt,AsyncWriteExt},net::TcpListener};
+
+
  #[test]
  fn accumulates_streamed_tool_call_fragments(){
   let mut content=String::new();let mut calls=BTreeMap::new();let mut emitted=String::new();
@@ -173,11 +204,8 @@ mod tests{
   apply_chunk(json!({"choices":[{"delta":{"content":"hi"}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
   assert_eq!(content,"hi");assert_eq!(emitted,"hi");
  }
-}
 
 
-#[cfg(test)]
-mod transport_integration_tests {
     use super::*;
     use tokio::{io::{AsyncReadExt,AsyncWriteExt},net::TcpListener};
 
@@ -256,4 +284,26 @@ mod transport_integration_tests {
         assert!(error.contains("[REDACTED]"));
         assert!(!error.contains("secret-test-key"));
     }
+
+
+ #[test]
+ fn anthropic_sse_events_assemble_tool_input() {
+  let mut content=String::new();let mut calls=BTreeMap::new();let mut emitted=String::new();
+  apply_anthropic_event(json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"write_file"}}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
+  apply_anthropic_event(json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"new.txt\\""}}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
+  apply_anthropic_event(json!({"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":",\\"content\\":\\"hello\\"}"}}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
+  assert_eq!(calls[&1]["id"],"toolu_1");
+  assert_eq!(calls[&1]["function"]["name"],"write_file");
+  assert_eq!(calls[&1]["function"]["arguments"],"{\\"path\\":\\"new.txt\\",\\"content\\":\\"hello\\"}");
+ }
+
+ #[test]
+ fn gemini_candidate_events_preserve_text_and_function_call(){
+  let mut content=String::new();let mut calls=BTreeMap::new();let mut emitted=String::new();
+  apply_gemini_event(json!({"candidates":[{"content":{"parts":[{"text":"Gemini says hi"},{"functionCall":{"name":"read_file","args":{"path":"src/lib.rs"}}}]}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
+  assert_eq!(content,"Gemini says hi");assert_eq!(emitted,"Gemini says hi");
+  assert_eq!(calls[&1]["function"]["name"],"read_file");
+  let args:Value=serde_json::from_str(calls[&1]["function"]["arguments"].as_str().unwrap()).unwrap();
+  assert_eq!(args["path"],"src/lib.rs");
+ }
 }
