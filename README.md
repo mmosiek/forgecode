@@ -47,7 +47,7 @@ Run the same checks used by GitHub Actions:
 
 The test suite includes workspace path/symlink boundaries, write-size limits, denied file/process operations, secret environment filtering and child-process isolation, agent tool-loop simulations, provider SSE parsing and a local mock HTTP server for the OpenAI-compatible streaming adapter. Anthropic and Gemini streaming event conversion have focused parser tests. No provider test uses a real API key or external service. Live-provider compatibility still needs validation with real accounts.
 
-CI runs this matrix on Ubuntu, Windows and macOS. A check is considered passed only when the corresponding GitHub Actions job reports success for the current PR head; cancelled, queued, action-required and failed runs are not passes.
+CI runs this matrix on Ubuntu, Windows and macOS. The subprocess-isolation test uses a CI-provided sentinel environment variable to verify that child processes do not inherit it. A check is considered passed only when the corresponding GitHub Actions job reports success for the current PR head; cancelled, queued, action-required and failed runs are not passes.
 
 ## CLI
 
