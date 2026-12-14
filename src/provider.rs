@@ -622,9 +622,7 @@ async fn complete_gemini_with_config(
 }
 
 async fn complete_azure(
-    messages: &[Value],
-    tools: &Value,
-    emit: &mut impl FnMut(&str),
+    messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
 ) -> Result<Value> {
     let key = crate::config::get_key("azure")?
         .context("Run forge auth azure or set AZURE_OPENAI_API_KEY")?;
@@ -632,14 +630,22 @@ async fn complete_azure(
     if endpoint.is_empty() {
         bail!("Set AZURE_OPENAI_ENDPOINT or FORGE_BASE_URL to the Azure deployment URL");
     }
-    let api_version =
-        std::env::var("AZURE_OPENAI_API_VERSION").unwrap_or_else(|_| "2024-10-21".into());
+    let model = crate::config::model();
+    let api_version = std::env::var("AZURE_OPENAI_API_VERSION")
+        .unwrap_or_else(|_| "2024-10-21".into());
+    complete_azure_with_config(&endpoint, &model, &key, &api_version, messages, tools, emit).await
+}
+async fn complete_azure_with_config(
+    endpoint: &str, model: &str, key: &str, api_version: &str,
+    messages: &[Value], tools: &Value, emit: &mut impl FnMut(&str)
+) -> Result<Value> {
+
     let url = format!(
         "{}/chat/completions?api-version={api_version}",
         endpoint.trim_end_matches('/')
     );
-    let body = json!({"model":crate::config::model(),"messages":messages,"tools":tools,"tool_choice":"auto","stream":true});
-    let req = client()?.post(url).header("api-key", &key).json(&body);
+    let body = json!({"model":model,"messages":messages,"tools":tools,"tool_choice":"auto","stream":true});
+    let req = client()?.post(url).header("api-key", key).json(&body);
     let response = send_retry(req)
         .await
         .context("Azure OpenAI request failed")?;
@@ -648,7 +654,7 @@ async fn complete_azure(
         let text = response.text().await.unwrap_or_default();
         bail!(
             "Azure OpenAI returned {status}: {}",
-            redact_provider_body(text, &key)
+            redact_provider_body(text, key)
                 .chars()
                 .take(4000)
                 .collect::<String>()
