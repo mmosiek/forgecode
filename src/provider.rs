@@ -237,12 +237,13 @@ mod tests {
             let request_json:Value=serde_json::from_str(payload).unwrap();
             assert_eq!(request_json["model"],"integration-test-model");
             assert!(request_json["stream"].as_bool().unwrap_or(false));
-            let body=concat!(
-                "data: {\"choices\":[{\"delta\":{\"content\":\"hello \"}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call-1\",\"type\":\"function\",\"function\":{\"name\":\"read_\",\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"file\",\"arguments\":\"\\\"src/main.rs\\\"}\"}}]}}]}\n\n",
-                "data: [DONE]\n\n"
-            );
+            let events=vec![
+                json!({"choices":[{"delta":{"content":"hello "}}]}),
+                json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-1","type":"function","function":{"name":"read_","arguments":"{\"path\":"}}]}}]}),
+                json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"file","arguments":"\"src/main.rs\"}"}}]}}]})
+            ];
+            let mut body=events.into_iter().map(|event|format!("data: {}\n\n",event)).collect::<String>();
+            body.push_str("data: [DONE]\n\n");
             let response=format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body);
             socket.write_all(response.as_bytes()).await.unwrap();
         });
