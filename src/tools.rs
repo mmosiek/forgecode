@@ -35,3 +35,17 @@ mod tests {
   std::fs::remove_dir_all(temp).unwrap();
  }
 }
+
+#[cfg(test)]
+mod boundary_tests {
+ use super::*;
+ #[test]
+ fn rejects_symlink_escape_when_supported() {
+  let base=std::env::temp_dir().join(format!("forge-link-{}",uuid::Uuid::new_v4()));
+  let root=base.join("root");let outside=base.join("outside");
+  std::fs::create_dir_all(&root).unwrap();std::fs::create_dir_all(&outside).unwrap();
+  #[cfg(unix)] {std::os::unix::fs::symlink(&outside,root.join("escape")).unwrap();let ws=Workspace::new(&root).unwrap();assert!(ws.resolve("escape/secret.txt").is_err());}
+  #[cfg(windows)] {use std::os::windows::fs::symlink_dir; if symlink_dir(&outside,root.join("escape")).is_ok(){let ws=Workspace::new(&root).unwrap();assert!(ws.resolve("escape/secret.txt").is_err());}}
+  std::fs::remove_dir_all(base).unwrap();
+ }
+}
