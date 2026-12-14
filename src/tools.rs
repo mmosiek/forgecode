@@ -253,7 +253,10 @@ mod security_tests {
             .await
             .unwrap();
         if let Ok(secret) = secret {
-            assert!(!output.contains(&secret), "child process inherited a test secret");
+            assert!(
+                !output.contains(&secret),
+                "child process inherited a test secret"
+            );
         }
         std::fs::remove_dir_all(root).unwrap();
     }
