@@ -1,5 +1,5 @@
 mod agent; #[cfg(feature="desktop")] mod app; mod config; mod database; mod git; mod provider; pub mod tools;
-use anyhow::Result;
+use anyhow::{Context,Result};
 use clap::{Parser,Subcommand};
 use std::path::PathBuf;
 #[derive(Parser)]
@@ -26,7 +26,7 @@ async fn main()->Result<()> {
  Some(Command::Auth{provider})=>config::save_key(&provider)?,
  Some(Command::Workspace{path})=>{let p=path.canonicalize()?;anyhow::ensure!(p.is_dir(),"workspace must be a directory");println!("{}",p.display());}
  Some(Command::Models)=>provider::list_models().await?,
- Some(Command::Git{action,message,workspace})=>if action=="commit"{git::commit(&workspace,message.as_deref().context("git commit requires --message")?)?}else{git::run(&action,&workspace)?},
+ Some(Command::Git{action,message,workspace})=>if action=="commit"{git::commit(&workspace,message.as_deref().context("git commit requires --message")?).await?}else{git::run(&action,&workspace)?},
  Some(Command::Chat{workspace})=>agent::interactive(&workspace).await?,
  Some(Command::Run{prompt,workspace})=>agent::run_once(&workspace,&prompt).await?,
  }Ok(())
