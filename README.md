@@ -64,7 +64,7 @@ The agent asks before every write and process execution; a rejected operation te
 - GUI is functional early development, not a polished IDE: no Markdown renderer, syntax highlighting, or persistent conversation browser. Provider/model selection is in-memory; API keys are stored in the OS keychain.
 - Terminal panel currently accepts a simple executable plus whitespace-separated arguments.
 - Git UI exposes status, diff and history; branch switching, staging, commit creation and push workflows remain incomplete.
-- Mock HTTP coverage currently targets the OpenAI-compatible adapter; Anthropic and Gemini have parser tests but still need protocol-level mock-server tests and live-account verification. Release archives are automated; signed native installers are not yet produced.
+- Local mock-HTTP coverage exercises the OpenAI-compatible, Anthropic Messages, Gemini Generative Language and Azure OpenAI streaming adapters (including tool-call conversion and provider auth headers). The mocks do not validate live provider accounts, current model availability or provider-side billing/quotas. Release archives are automated; signed native installers are not yet produced.
 
 ## License
 
