@@ -1,4 +1,4 @@
-mod agent; mod app; mod config; mod database; mod git; mod provider; mod tools;
+mod agent; mod app; mod config; mod database; mod git; mod provider; pub mod tools;
 use anyhow::Result;
 use clap::{Parser,Subcommand};
 use std::path::PathBuf;
