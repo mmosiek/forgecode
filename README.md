@@ -10,7 +10,7 @@ Provider presets: OpenAI, DeepSeek, Mistral, xAI, OpenRouter, Groq, Together AI,
 
 ## Build
 
-Install Rust stable 1.90+ and a C toolchain for bundled SQLite.
+Install Rust stable 1.95+ and a C toolchain for bundled SQLite.
 
     cargo build --release
     cargo run -- --help
