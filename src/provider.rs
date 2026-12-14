@@ -20,24 +20,6 @@ pub async fn list_models()->Result<()>{let provider=crate::config::provider_id()
 fn apply_chunk(v:Value,content:&mut String,calls:&mut BTreeMap<usize,Value>,emit:&mut impl FnMut(&str)){let delta=&v["choices"][0]["delta"];if let Some(s)=delta["content"].as_str(){content.push_str(s);emit(s);}if let Some(items)=delta["tool_calls"].as_array(){for item in items{let index=item["index"].as_u64().unwrap_or(0) as usize;let call=calls.entry(index).or_insert_with(||json!({"id":"","type":"function","function":{"name":"","arguments":""}}));if let Some(id)=item["id"].as_str(){call["id"]=json!(id);}if let Some(kind)=item["type"].as_str(){call["type"]=json!(kind);}if let Some(name)=item["function"]["name"].as_str(){let old=call["function"]["name"].as_str().unwrap_or("");call["function"]["name"]=json!(format!("{old}{name}"));}if let Some(args)=item["function"]["arguments"].as_str(){let old=call["function"]["arguments"].as_str().unwrap_or("");call["function"]["arguments"]=json!(format!("{old}{args}"));}}}}
 pub async fn complete(messages:&[Value],tools:&Value,mut emit:impl FnMut(&str))->Result<Value>{let provider=crate::config::provider_id();if provider=="aws-bedrock"{bail!("AWS Bedrock adapter is not implemented yet");}if !["openai","deepseek","mistral","xai","openrouter","groq","together","fireworks","ollama","lm-studio","anthropic","gemini","azure"].contains(&provider.as_str()){bail!("Unknown provider: {provider}");}if provider=="anthropic"{return complete_anthropic(messages,tools,&mut emit).await;}if provider=="gemini"{return complete_gemini(messages,tools,&mut emit).await;}if provider=="azure"{return complete_azure(messages,tools,&mut emit).await;}let url=format!("{}/chat/completions",crate::config::base_url().trim_end_matches('/'));let body=json!({"model":crate::config::model(),"messages":messages,"tools":tools,"tool_choice":"auto","stream":true});let mut req=client()?.post(url).json(&body);if let Some(k)=crate::config::get_key(&provider)?{req=req.bearer_auth(k);}else if !["ollama","lm-studio"].contains(&provider.as_str()){bail!("No API credential configured. Run forge auth {provider} or set its environment variable.");}let response=send_retry(req).await.context("provider request failed")?;let status=response.status();if !status.is_success(){let body=response.text().await.unwrap_or_default();let secret=crate::config::get_key(&provider)?.unwrap_or_default();let safe=if secret.is_empty(){body}else{body.replace(&secret,"[REDACTED]")};bail!("provider returned {status}: {}",safe.chars().take(4000).collect::<String>());}let mut stream=response.bytes_stream();let mut buffer=Vec::new();let mut content=String::new();let mut calls=BTreeMap::new();while let Some(chunk)=stream.next().await{buffer.extend_from_slice(&chunk?);while let Some(pos)=buffer.iter().position(|b|*b==b'\n'){let line=buffer.drain(..=pos).collect::<Vec<_>>();let line=String::from_utf8_lossy(&line);let Some(data)=line.trim().strip_prefix("data:")else{continue};if data.trim()=="[DONE]"{break;}if let Ok(v)=serde_json::from_str::<Value>(data.trim()){apply_chunk(v,&mut content,&mut calls,&mut emit);}}}if !buffer.is_empty(){let line=String::from_utf8_lossy(&buffer);if let Some(data)=line.trim().strip_prefix("data:"){if let Ok(v)=serde_json::from_str::<Value>(data.trim()){apply_chunk(v,&mut content,&mut calls,&mut emit);}}}let tool_calls:Vec<Value>=calls.into_values().collect();Ok(json!({"choices":[{"message":{"role":"assistant","content":if content.is_empty(){Value::Null}else{json!(content)},"tool_calls":tool_calls}}]}))}
 
-#[cfg(test)]
-mod tests{
- use super::*;
- #[test]
- fn accumulates_streamed_tool_call_fragments(){
-  let mut content=String::new();let mut calls=BTreeMap::new();let mut emitted=String::new();
-  apply_chunk(json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_","arguments":"{\"a\":"}}]}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
-  apply_chunk(json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"file","arguments":"1}"}}]}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
-  assert_eq!(calls[&0]["function"]["name"],"read_file");
-  assert_eq!(calls[&0]["function"]["arguments"],"{\"a\":1}");
- }
- #[test]
- fn streams_content_deltas(){
-  let mut content=String::new();let mut calls=BTreeMap::new();let mut emitted=String::new();
-  apply_chunk(json!({"choices":[{"delta":{"content":"hi"}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
-  assert_eq!(content,"hi");assert_eq!(emitted,"hi");
- }
-}
 
 async fn list_anthropic_models()->Result<()>{
  let key=crate::config::get_key("anthropic")?.context("Run forge auth anthropic to configure credentials")?;
@@ -123,4 +105,23 @@ async fn complete_azure(messages:&[Value],tools:&Value,emit:&mut impl FnMut(&str
  let mut stream=response.bytes_stream();let mut buffer=Vec::new();let mut content=String::new();let mut calls=BTreeMap::new();
  while let Some(chunk)=stream.next().await{buffer.extend_from_slice(&chunk?);while let Some(pos)=buffer.iter().position(|b|*b==b'\n'){let line=buffer.drain(..=pos).collect::<Vec<_>>();let line=String::from_utf8_lossy(&line);let Some(data)=line.trim().strip_prefix("data:")else{continue};if data.trim()=="[DONE]"{continue;}if let Ok(v)=serde_json::from_str::<Value>(data.trim()){apply_chunk(v,&mut content,&mut calls,emit);}}}
  let tool_calls:Vec<Value>=calls.into_values().collect();Ok(json!({"choices":[{"message":{"role":"assistant","content":if content.is_empty(){Value::Null}else{json!(content)},"tool_calls":tool_calls}}]}))
+}
+
+#[cfg(test)]
+mod tests{
+ use super::*;
+ #[test]
+ fn accumulates_streamed_tool_call_fragments(){
+  let mut content=String::new();let mut calls=BTreeMap::new();let mut emitted=String::new();
+  apply_chunk(json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_","arguments":"{\"a\":"}}]}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
+  apply_chunk(json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"file","arguments":"1}"}}]}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
+  assert_eq!(calls[&0]["function"]["name"],"read_file");
+  assert_eq!(calls[&0]["function"]["arguments"],"{\"a\":1}");
+ }
+ #[test]
+ fn streams_content_deltas(){
+  let mut content=String::new();let mut calls=BTreeMap::new();let mut emitted=String::new();
+  apply_chunk(json!({"choices":[{"delta":{"content":"hi"}}]}),&mut content,&mut calls,&mut |s|emitted.push_str(s));
+  assert_eq!(content,"hi");assert_eq!(emitted,"hi");
+ }
 }
