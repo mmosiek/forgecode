@@ -10,7 +10,7 @@ async fn send_retry(request:reqwest::RequestBuilder)->Result<reqwest::Response>{
   match req.send().await{
    Ok(response) if (response.status()==reqwest::StatusCode::TOO_MANY_REQUESTS||response.status().is_server_error())&&attempt<2=>{tokio::time::sleep(Duration::from_millis(300*2u64.pow(attempt))).await;},
    Ok(response)=>return Ok(response),
-   Err(error) if attempt<2=>{let _=error;tokio::time::sleep(Duration::from_millis(300*2u64.pow(attempt))).await;},
+   Err(error) if attempt<2=>{drop(error);tokio::time::sleep(Duration::from_millis(300*2u64.pow(attempt))).await;},
    Err(error)=>return Err(error.into()),
   }
  }
