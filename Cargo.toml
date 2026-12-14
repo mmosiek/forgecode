@@ -2,7 +2,7 @@
 name = "forgecode"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.95"
 license = "Apache-2.0"
 description = "A native Rust AI coding assistant"
 repository = "https://github.com/mmosiek/forgecode"
