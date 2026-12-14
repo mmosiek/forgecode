@@ -22,3 +22,30 @@ pub async fn interactive(path:&Path)->Result<()>{let db=History::open(&crate::co
 pub async fn run_once(path:&Path,prompt:&str)->Result<()>{run_agent(path,prompt,|s|print!("{s}"),cli_approval()).await?;println!();Ok(())}
 fn cli_approval()->ApprovalFn{Arc::new(|prompt|Box::pin(async move{tokio::task::spawn_blocking(move||crate::tools::confirm_cli(&prompt).unwrap_or(false)).await.unwrap_or(false)}))}
 #[cfg(test)]mod tests{use super::*;#[test]fn tool_schema_is_valid(){assert_eq!(tool_specs().as_array().unwrap().len(),5);}}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::*;
+    #[tokio::test]
+    async fn denied_write_does_not_modify_workspace() {
+        let root = std::env::temp_dir().join(format!("forge-agent-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let ws = Workspace::new(&root).unwrap();
+        let approval: ApprovalFn = Arc::new(|_| Box::pin(async { false }));
+        let args = json!({"path":"blocked.txt","content":"must not be written"});
+        assert!(execute_tool(&ws, "write_file", &args, &approval).await.is_err());
+        assert!(!root.join("blocked.txt").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[tokio::test]
+    async fn approved_write_creates_workspace_file() {
+        let root = std::env::temp_dir().join(format!("forge-agent-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let ws = Workspace::new(&root).unwrap();
+        let approval: ApprovalFn = Arc::new(|_| Box::pin(async { true }));
+        let args = json!({"path":"src/generated.rs","content":"pub fn generated() {}"});
+        execute_tool(&ws, "write_file", &args, &approval).await.unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("src/generated.rs")).unwrap(), "pub fn generated() {}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
