@@ -11,7 +11,7 @@ enum Command {
  Run{prompt:String,#[arg(default_value=".")] workspace:PathBuf},
  Models,Providers,Config,Doctor,Auth{provider:String},
  Workspace{#[arg(default_value=".")] path:PathBuf},
- Git{#[arg(value_parser=["status","diff","history"])] action:String,#[arg(default_value=".")] workspace:PathBuf},
+ Git{#[arg(value_parser=["status","diff","history","branch","commit"])] action:String,#[arg(short,long)] message:Option<String>,#[arg(default_value=".")] workspace:PathBuf},
  Version
 }
 #[tokio::main]
@@ -26,7 +26,7 @@ async fn main()->Result<()> {
  Some(Command::Auth{provider})=>config::save_key(&provider)?,
  Some(Command::Workspace{path})=>{let p=path.canonicalize()?;anyhow::ensure!(p.is_dir(),"workspace must be a directory");println!("{}",p.display());}
  Some(Command::Models)=>provider::list_models().await?,
- Some(Command::Git{action,workspace})=>git::run(&action,&workspace)?,
+ Some(Command::Git{action,message,workspace})=>if action=="commit"{git::commit(&workspace,message.as_deref().context("git commit requires --message")?)?}else{git::run(&action,&workspace)?},
  Some(Command::Chat{workspace})=>agent::interactive(&workspace).await?,
  Some(Command::Run{prompt,workspace})=>agent::run_once(&workspace,&prompt).await?,
  }Ok(())
