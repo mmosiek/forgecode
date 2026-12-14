@@ -189,6 +189,10 @@ fn is_sensitive_env(name: &str) -> bool {
     let key = name.to_ascii_uppercase();
     [
         "API_KEY",
+        "ACCESS_KEY",
+        "PRIVATE_KEY",
+        "SESSION",
+        "COOKIE",
         "TOKEN",
         "SECRET",
         "PASSWORD",
