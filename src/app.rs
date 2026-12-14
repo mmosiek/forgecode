@@ -2,7 +2,7 @@ use eframe::egui;
 use std::path::PathBuf;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
-enum Event { Text(String), Finished(Result<(), String>) }
+enum Event { Text(String), Finished(Result<(), String>), Approval { prompt: String, response: tokio::sync::oneshot::Sender<bool> } }
 
 pub struct ForgeApp {
     workspace: String,
@@ -19,6 +19,7 @@ pub struct ForgeApp {
     tx: UnboundedSender<Event>,
     rx: UnboundedReceiver<Event>,
     busy: bool,
+    pending_approval: Option<(String, tokio::sync::oneshot::Sender<bool>)>,
 }
 
 impl ForgeApp {
@@ -31,7 +32,7 @@ impl ForgeApp {
             workspace, provider: crate::config::provider_id(), model: crate::config::model(),
             input: String::new(), terminal: String::new(), transcript: Vec::new(), files,
             selected: None, preview: String::new(), diff: String::new(), status: "Ready".into(),
-            tx, rx, busy: false,
+            tx, rx, busy: false, pending_approval: None,
         }
     }
 
@@ -44,10 +45,11 @@ impl ForgeApp {
         self.status = "Agent working…".into();
         let path = PathBuf::from(self.workspace.clone());
         let tx = self.tx.clone();
+        let approval = gui_approval(tx.clone());
         tokio::spawn(async move {
             let result = crate::agent::run_agent(&path, &prompt, |s| {
                 let _ = tx.send(Event::Text(s.to_owned()));
-            }).await;
+            }, approval).await;
             let _ = tx.send(Event::Finished(result.map(|_| ()).map_err(|e| format!("{e:#}"))));
         });
     }
@@ -61,12 +63,22 @@ impl eframe::App for ForgeApp {
                     if let Some((false, last)) = self.transcript.last_mut() { last.push_str(&s); }
                     else { self.status.push_str(&s); }
                 }
+                Event::Approval { prompt, response } => { self.pending_approval = Some((prompt, response)); }
                 Event::Finished(result) => {
                     self.busy = false;
                     self.status = match result { Ok(()) => "Ready".into(), Err(e) => format!("Error: {e}") };
                 }
             }
         }
+
+        let mut approval_answer = None;
+        if let Some((prompt, _)) = self.pending_approval.as_ref() {
+            egui::Window::new("Permission required").collapsible(false).resizable(false).show(ctx, |ui| {
+                ui.label(prompt);
+                ui.horizontal(|ui| { if ui.button("Approve").clicked() { approval_answer = Some(true); } if ui.button("Deny").clicked() { approval_answer = Some(false); } });
+            });
+        }
+        if let Some(answer) = approval_answer { if let Some((_, response)) = self.pending_approval.take() { let _ = response.send(answer); } }
 
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -117,12 +129,13 @@ impl eframe::App for ForgeApp {
                 let command = self.terminal.trim().to_owned();
                 let tx = self.tx.clone();
                 let root = PathBuf::from(self.workspace.clone());
+                let approval = gui_approval(tx.clone());
                 tokio::spawn(async move {
                     let result = if let Ok(ws) = crate::tools::Workspace::new(&root) {
                         let mut parts = command.split_whitespace();
                         let program = parts.next().unwrap_or("");
                         let args = parts.map(str::to_owned).collect::<Vec<_>>();
-                        ws.command_approved(program, &args).await.map_err(|e| format!("{e:#}"))
+                        if approval(format!("Run program {program:?} with arguments {args:?}?")).await { ws.run_command(program, &args).await.map_err(|e| format!("{e:#}")) } else { Err("Command denied by user".into()) }
                     } else { Err("Invalid workspace".into()) };
                     let _ = tx.send(Event::Text(format!("\n[terminal] {result:?}\n")));
                 });
@@ -146,4 +159,15 @@ impl eframe::App for ForgeApp {
         });
         ctx.request_repaint_after(std::time::Duration::from_millis(80));
     }
+}
+
+fn gui_approval(tx: UnboundedSender<Event>) -> crate::agent::ApprovalFn {
+    std::sync::Arc::new(move |prompt| {
+        let tx = tx.clone();
+        Box::pin(async move {
+            let (response, answer) = tokio::sync::oneshot::channel();
+            if tx.send(Event::Approval { prompt, response }).is_err() { return false; }
+            answer.await.unwrap_or(false)
+        })
+    })
 }
