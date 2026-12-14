@@ -157,7 +157,10 @@ async fn run_agent_with_transport<T: ModelTransport>(
             emit(&format!("\n[tool: {name}]\n"));
             let result = match execute_tool(&ws, name, &args, &approve).await {
                 Ok(v) => v,
-                Err(e) => format!("Tool error: {e:#}"),
+                Err(error) if error.to_string().contains("user denied") => {
+                    bail!("agent execution stopped because the user denied an operation");
+                }
+                Err(error) => format!("Tool error: {error:#}"),
             };
             messages.push(json!({"role":"tool","tool_call_id":id,"content":result}));
         }
@@ -334,7 +337,7 @@ mod loop_tests {
         };
         let approval: ApprovalFn = Arc::new(|_| Box::pin(async { false }));
         let mut history = Vec::new();
-        let _ = run_agent_with_transport(
+        let error = run_agent_with_transport(
             &root,
             "Create denied.txt",
             &mut history,
@@ -343,7 +346,8 @@ mod loop_tests {
             approval,
         )
         .await
-        .unwrap();
+        .unwrap_err();
+        assert!(error.to_string().contains("execution stopped"));
         assert!(!root.join("denied.txt").exists());
         assert!(
             history
