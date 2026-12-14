@@ -15,6 +15,9 @@ pub struct ForgeApp {
     selected: Option<String>,
     preview: String,
     diff: String,
+    git_status: String,
+    git_history: String,
+    git_view: String,
     status: String,
     tx: UnboundedSender<Event>,
     rx: UnboundedReceiver<Event>,
@@ -31,7 +34,7 @@ impl ForgeApp {
         Self {
             workspace, provider: crate::config::provider_id(), model: crate::config::model(),
             input: String::new(), terminal: String::new(), transcript: Vec::new(), files,
-            selected: None, preview: String::new(), diff: String::new(), status: "Ready".into(),
+            selected: None, preview: String::new(), diff: String::new(), git_status: String::new(), git_history: String::new(), git_view: "diff".into(), status: "Ready".into(),
             tx, rx, busy: false, pending_approval: None,
         }
     }
@@ -116,12 +119,15 @@ impl eframe::App for ForgeApp {
             ui.heading("File preview");
             egui::ScrollArea::vertical().show(ui, |ui| { ui.monospace(&self.preview); });
             ui.separator();
-            ui.heading("Git diff");
-            if ui.button("Refresh diff").clicked() {
-                self.diff = crate::git::output("diff", std::path::Path::new(&self.workspace))
-                    .unwrap_or_else(|e| e.to_string());
-            }
-            egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| { ui.monospace(&self.diff); });
+            ui.heading("Git");
+            ui.horizontal(|ui| {
+                if ui.selectable_label(self.git_view == "status", "Status").clicked() { self.git_view = "status".into(); self.git_status = crate::git::output("status", std::path::Path::new(&self.workspace)).unwrap_or_else(|e| e.to_string()); }
+                if ui.selectable_label(self.git_view == "diff", "Diff").clicked() { self.git_view = "diff".into(); self.diff = crate::git::output("diff", std::path::Path::new(&self.workspace)).unwrap_or_else(|e| e.to_string()); }
+                if ui.selectable_label(self.git_view == "history", "History").clicked() { self.git_view = "history".into(); self.git_history = crate::git::output("history", std::path::Path::new(&self.workspace)).unwrap_or_else(|e| e.to_string()); }
+            });
+            egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                match self.git_view.as_str() { "status" => ui.monospace(&self.git_status), "history" => ui.monospace(&self.git_history), _ => ui.monospace(&self.diff) };
+            });
             ui.separator();
             ui.heading("Terminal");
             ui.label("Program and arguments (space separated)");
